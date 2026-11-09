@@ -5,11 +5,10 @@ import {
     trimRegionStart,
 } from "@/lib/daw/regions";
 import {
+    getSecondsPerBar,
+    getSecondsPerBeat,
     MIN_LOOP_SECONDS,
-    PIXELS_PER_BAR,
-    PIXELS_PER_BEAT,
     PIXELS_PER_SECOND,
-    SECONDS_PER_BAR,
     snapToBeat,
     volumeToGain,
     type Loop,
@@ -39,14 +38,18 @@ const COPY_DRAG_THRESHOLD = 4;
 /** How far the pointer must travel before a press counts as a drag. */
 const LOOP_DRAG_THRESHOLD = 4;
 
-const gridStyle = {
+const getGridStyle = (bpm: number) => ({
     backgroundImage:
         "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to right, color-mix(in oklch, var(--border) 40%, transparent) 1px, transparent 1px)",
-    backgroundSize: `${PIXELS_PER_BAR}px 100%, ${PIXELS_PER_BEAT}px 100%`,
-};
+    backgroundSize: `${getSecondsPerBar(bpm) * PIXELS_PER_SECOND}px 100%, ${getSecondsPerBeat(bpm) * PIXELS_PER_SECOND}px 100%`,
+});
 
-const snap = (seconds: number, event: PointerEvent) =>
-    event.shiftKey ? seconds : snapToBeat(seconds);
+const useSnap = () => {
+    const { bpm } = useDaw();
+
+    return (seconds: number, event: PointerEvent) =>
+        event.shiftKey ? seconds : snapToBeat(seconds, bpm);
+};
 
 interface PlayheadProps {
     children?: ReactNode;
@@ -94,7 +97,8 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
 };
 
 const LoopBar = () => {
-    const { timelineBars, loop, setLoop } = useDaw();
+    const { timelineSeconds, bpm, loop, setLoop } = useDaw();
+    const snap = useSnap();
     const [draft, setDraft] = useState<Loop | null>(null);
     const dragStart = useRef<{
         x: number;
@@ -102,7 +106,6 @@ const LoopBar = () => {
         grabbedLoop: Loop | null;
     }>({ x: 0, seconds: 0, grabbedLoop: null });
     const shownLoop = draft ?? loop;
-    const timelineSeconds = timelineBars * SECONDS_PER_BAR;
 
     const clampToTimeline = (seconds: number) =>
         Math.min(Math.max(seconds, 0), timelineSeconds);
@@ -189,7 +192,7 @@ const LoopBar = () => {
         <div
             title="Drag to create a loop. Drag a loop to move it, click it to remove it"
             className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-background select-none"
-            style={gridStyle}
+            style={getGridStyle(bpm)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -213,7 +216,8 @@ const LoopBar = () => {
 };
 
 const TimelineRuler = () => {
-    const { timelineBars, seek, resume, pause, transportState } = useDaw();
+    const { timelineBars, bpm, seek, resume, pause, transportState } = useDaw();
+    const snap = useSnap();
     const shouldResume = useRef(false);
 
     const seekToPointer = (event: PointerEvent<HTMLDivElement>) => {
@@ -260,7 +264,9 @@ const TimelineRuler = () => {
                 <span
                     key={bar}
                     className="absolute bottom-1 border-l pl-1 font-mono text-[10px] text-muted-foreground"
-                    style={{ left: bar * PIXELS_PER_BAR }}
+                    style={{
+                        left: bar * getSecondsPerBar(bpm) * PIXELS_PER_SECOND,
+                    }}
                 >
                     {bar + 1}
                 </span>
@@ -375,13 +381,14 @@ interface RegionTrim {
 const RegionClip = ({ track, region }: RegionClipProps) => {
     const {
         tracks,
-        timelineBars,
+        timelineSeconds,
         selectedRegionId,
         moveRegion,
         copyRegion,
         trimRegion,
         selectRegion,
     } = useDaw();
+    const snap = useSnap();
     const [drag, setDrag] = useState<RegionDrag | null>(null);
     const [trim, setTrim] = useState<RegionTrim | null>(null);
     const dragOrigin = useRef({ x: 0, y: 0 });
@@ -491,7 +498,7 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
                 : targetTrack.regions.filter(({ id }) => id !== region.id),
             snap(region.startTime + deltaSeconds, event),
             region.duration,
-            timelineBars * SECONDS_PER_BAR
+            timelineSeconds
         );
 
         if (nearestStart !== null) {
@@ -571,7 +578,8 @@ interface TracksPanelProps {
 }
 
 export const TracksPanel = ({ scrollRef, onScroll }: TracksPanelProps) => {
-    const { tracks, timelineBars, selectedTrackId, selectRegion } = useDaw();
+    const { tracks, timelineSeconds, bpm, selectedTrackId, selectRegion } =
+        useDaw();
 
     return (
         <div
@@ -581,12 +589,12 @@ export const TracksPanel = ({ scrollRef, onScroll }: TracksPanelProps) => {
         >
             <div
                 className="flex min-h-full flex-col"
-                style={{ width: timelineBars * PIXELS_PER_BAR }}
+                style={{ width: timelineSeconds * PIXELS_PER_SECOND }}
             >
                 <LoopBar />
                 <TimelineRuler />
 
-                <div className="relative flex-1" style={gridStyle}>
+                <div className="relative flex-1" style={getGridStyle(bpm)}>
                     {tracks.map((track) => (
                         <div
                             key={track.id}

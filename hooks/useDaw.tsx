@@ -15,7 +15,13 @@ import {
     writeProjectFile,
 } from "@/lib/daw/projectFiles";
 import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
-import { getTimelineBars, type Loop } from "@/lib/daw/timeline";
+import {
+    clampBpm,
+    DEFAULT_BPM,
+    getSecondsPerBar,
+    getTimelineBars,
+    type Loop,
+} from "@/lib/daw/timeline";
 import {
     BAKED_IN_LOOPS,
     BAKED_IN_TRACKS,
@@ -43,6 +49,12 @@ export type DawStatus = "loading" | "ready" | "error";
 type DawContextType = {
     tracks: Track[];
     timelineBars: number;
+    timelineSeconds: number;
+    bpm: number;
+    /** Out-of-range values are moved to the nearest tempo allowed. */
+    setBpm: (bpm: number) => void;
+    isMetronomeOn: boolean;
+    toggleMetronome: () => void;
     status: DawStatus;
     /** A short-lived message about an action that could not be completed. */
     notice: string | null;
@@ -137,6 +149,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     });
     const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
     const [loop, setLoop] = useState<Loop | null>(null);
+    const [bpm, setBpm] = useState(DEFAULT_BPM);
+    const [isMetronomeOn, setIsMetronomeOn] = useState(false);
     const copiedRegion = useRef<Region | null>(null);
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
@@ -144,16 +158,19 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const projectHandle = useRef<FileSystemFileHandle | null>(null);
     /** Browsers refuse a second file picker while one is open. */
     const isProjectTaskRunning = useRef(false);
-    const timelineBars = getTimelineBars(tracks);
+    const timelineBars = getTimelineBars(tracks, bpm, loop);
+    const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
 
     // The baked-in song only exists once its audio has loaded.
     if (status === "ready" && !savedSong) {
-        setSavedSong({ tracks, loop });
+        setSavedSong({ tracks, loop, bpm });
     }
 
     const hasUnsavedChanges =
         savedSong !== null &&
-        (savedSong.tracks !== tracks || savedSong.loop !== loop);
+        (savedSong.tracks !== tracks ||
+            savedSong.loop !== loop ||
+            savedSong.bpm !== bpm);
 
     const transportState = useSyncExternalStore(
         engine.subscribeTransportState,
@@ -234,7 +251,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             isProjectTaskRunning.current = true;
 
-            const song = { tracks, loop };
+            const song = { tracks, loop, bpm };
 
             try {
                 const saved = await writeProjectFile(
@@ -256,7 +273,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 isProjectTaskRunning.current = false;
             }
         },
-        [engine, tracks, loop, status, projectName]
+        [engine, tracks, loop, bpm, status, projectName]
     );
 
     const saveProject = useCallback(
@@ -302,7 +319,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             setTracks(project.tracks);
             setLoop(project.loop);
-            setSavedSong({ tracks: project.tracks, loop: project.loop });
+            setBpm(project.bpm);
+            setSavedSong({
+                tracks: project.tracks,
+                loop: project.loop,
+                bpm: project.bpm,
+            });
             setProjectName(getPickedProjectName(picked));
             projectHandle.current = picked.handle;
             setSelection({ trackId: null, regionId: null });
@@ -381,8 +403,16 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     }, [engine]);
 
     useEffect(() => {
-        engine.syncTracks(tracks);
-    }, [engine, tracks]);
+        engine.syncTracks(tracks, timelineSeconds);
+    }, [engine, tracks, timelineSeconds]);
+
+    useEffect(() => {
+        engine.setBpm(bpm);
+    }, [engine, bpm]);
+
+    useEffect(() => {
+        engine.setMetronomeEnabled(isMetronomeOn);
+    }, [engine, isMetronomeOn]);
 
     useEffect(() => {
         engine.setLoop(loop);
@@ -469,13 +499,19 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         };
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.repeat || isTextEntry(event.target)) {
+            const key = event.key.toLowerCase();
+            const isCommand = event.metaKey || event.ctrlKey;
+            // Otherwise the browser's own save and open would take over.
+            const isProjectShortcut = isCommand && (key === "s" || key === "o");
+
+            if (
+                event.repeat ||
+                (isTextEntry(event.target) && !isProjectShortcut)
+            ) {
                 return;
             }
 
-            const key = event.key.toLowerCase();
-
-            if (event.metaKey || event.ctrlKey) {
+            if (isCommand) {
                 if (key === "c") {
                     copySelectedRegion(event);
                 } else if (key === "v") {
@@ -499,6 +535,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 togglePlayback(event);
             } else if (key === "enter") {
                 goToStart(event);
+            } else if (key === "k") {
+                setIsMetronomeOn((current) => !current);
             }
         };
 
@@ -521,6 +559,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         () => ({
             tracks,
             timelineBars,
+            timelineSeconds,
+            bpm,
+            setBpm: (value) => setBpm(clampBpm(value)),
+            isMetronomeOn,
+            toggleMetronome: () => setIsMetronomeOn((current) => !current),
             status,
             notice,
             projectName,
@@ -695,6 +738,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             engine,
             tracks,
             timelineBars,
+            timelineSeconds,
+            bpm,
+            isMetronomeOn,
             status,
             notice,
             projectName,

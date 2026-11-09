@@ -34,6 +34,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/regions.ts`                  | No-overlap placement and trimming rules                                  |
 | `lib/daw/timeline.ts`                 | Tempo, pixel scale, snapping, timeline length, formatting                |
 | `lib/daw/waveform.ts`                 | Builds the SVG waveform outline from decoded audio                       |
+| `lib/daw/metronome.ts`                | Queues the click on each beat, including across loops                    |
 | `lib/daw/project.ts`                  | The `.daw` project format: packing, reading and validating               |
 | `lib/daw/projectFiles.ts`             | File pickers, saving over a file, and the download fallback              |
 | `lib/daw/effects/effect.ts`           | The effect contract, `defineEffect` and shared helpers                   |
@@ -63,11 +64,13 @@ Region players -> track input (Gain) -> effects, in order -> Tone.Channel (fader
 Master input -> master effects -> Tone.Volume (fader) -> speakers
 ```
 
-Each channel also feeds an analyser after the fader, which drives its meter. Bypassed effects are wired out of the chain.
+Each channel also feeds an analyser after the fader, which drives its meter. Bypassed effects are wired out of the chain. The metronome connects straight to the speakers, so the master's fader and effects don't apply to it and solo can't silence it.
 
 **The master is an ordinary `Track` with `isMaster: true`.** It is always the last item in `tracks`, so code that adds tracks must insert before it. It can't hold regions and has no Solo button.
 
-**Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs.
+**Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs. The metronome queues its clicks the same way.
+
+**Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click, but never moves or reschedules audio. Anything measured in beats or bars has to take `bpm` as an input.
 
 **Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them.
 
@@ -107,7 +110,9 @@ export const GainEffect = defineEffect({
 
 These were decided with the user. Keep them unless asked otherwise.
 
-- **Tempo and scale:** fixed at 120 BPM, 4/4, 48 px per second. The timeline is at least 32 bars, and always 8 bars past the last region.
+- **Tempo and scale:** 30 to 300 whole BPM, starting at 120 and saved with the project. Always 4/4 at 48 px per second, so audio keeps its size and place when the tempo changes and isn't stretched to follow it. The timeline is at least 32 bars, always 8 bars past the last region, and always long enough for the loop.
+- **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
+- **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
 - **Pause** holds the playhead. **Stop** returns to the last place the playhead was set, or the loop start. **Reset** stops and goes to bar 1.
@@ -168,4 +173,4 @@ When testing from an automated browser pane:
 
 ## Not built yet
 
-Autosave (unsaved work is lost on reload), undo, deleting tracks, track pan, tempo changes, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Autosave (unsaved work is lost on reload), undo, deleting tracks, track pan, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

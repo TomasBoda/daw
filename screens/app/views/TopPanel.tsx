@@ -8,8 +8,14 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePlayhead, useDaw } from "@/hooks/useDaw";
-import { BPM, formatBarsBeats, formatClock } from "@/lib/daw/timeline";
-import { Pause, Play, SkipBack, Square } from "lucide-react";
+import {
+    formatBarsBeats,
+    formatClock,
+    MAX_BPM,
+    MIN_BPM,
+} from "@/lib/daw/timeline";
+import { Metronome, Pause, Play, SkipBack, Square } from "lucide-react";
+import { ChangeEvent, FocusEvent, KeyboardEvent, useState } from "react";
 
 const statusMessages = {
     loading: "Loading audio…",
@@ -17,14 +23,74 @@ const statusMessages = {
     ready: null,
 };
 
+const BPM_ARROW_STEP = 1;
+const BPM_SHIFT_ARROW_STEP = 10;
+
+const BpmField = () => {
+    const { bpm, setBpm } = useDaw();
+    /** What is being typed. Null while the field just shows the tempo. */
+    const [draft, setDraft] = useState<string | null>(null);
+
+    const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+        setDraft(event.target.value.replace(/\D/g, ""));
+    };
+
+    const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+        const { value } = event.target;
+
+        if (value !== "") {
+            setBpm(Number(value));
+        }
+
+        setDraft(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Enter") {
+            event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+            // Blurring commits what the field holds, so put the tempo back.
+            event.currentTarget.value = String(bpm);
+            event.currentTarget.blur();
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+
+            const step = event.shiftKey ? BPM_SHIFT_ARROW_STEP : BPM_ARROW_STEP;
+
+            setBpm(bpm + (event.key === "ArrowUp" ? step : -step));
+            setDraft(null);
+        }
+    };
+
+    return (
+        <div className="flex flex-col items-center">
+            <input
+                type="text"
+                inputMode="numeric"
+                maxLength={3}
+                aria-label="Tempo in beats per minute"
+                title={`Type a tempo from ${MIN_BPM} to ${MAX_BPM}, or use the up and down arrows`}
+                className="w-10 rounded-sm bg-transparent text-center text-lg leading-6 outline-none hover:bg-muted focus:bg-muted"
+                value={draft ?? bpm}
+                onChange={handleChange}
+                onFocus={(event) => event.target.select()}
+                onBlur={handleBlur}
+                onKeyDown={handleKeyDown}
+            />
+            <span className="text-[10px] text-muted-foreground">BPM</span>
+        </div>
+    );
+};
+
 const PositionDisplay = () => {
     const position = usePlayhead();
+    const { bpm } = useDaw();
 
     return (
         <div className="flex items-center gap-5 rounded-md border bg-background px-4 py-1.5 font-mono tabular-nums">
             <div className="flex w-16 flex-col items-center">
                 <span className="text-lg leading-6">
-                    {formatBarsBeats(position)}
+                    {formatBarsBeats(position, bpm)}
                 </span>
                 <span className="text-[10px] text-muted-foreground">
                     BAR.BEAT
@@ -36,10 +102,7 @@ const PositionDisplay = () => {
                 </span>
                 <span className="text-[10px] text-muted-foreground">TIME</span>
             </div>
-            <div className="flex flex-col items-center">
-                <span className="text-lg leading-6">{BPM}</span>
-                <span className="text-[10px] text-muted-foreground">BPM</span>
-            </div>
+            <BpmField />
         </div>
     );
 };
@@ -83,7 +146,7 @@ const FileMenu = () => {
                 </DropdownMenuContent>
             </DropdownMenu>
             <span
-                className="max-w-40 truncate text-xs text-muted-foreground"
+                className="max-w-[min(10rem,calc(50vw-20rem))] truncate text-xs text-muted-foreground"
                 title={hasUnsavedChanges ? "Unsaved changes" : undefined}
             >
                 {projectName}
@@ -94,8 +157,17 @@ const FileMenu = () => {
 };
 
 export const TopPanel = () => {
-    const { status, notice, transportState, play, pause, stop, reset } =
-        useDaw();
+    const {
+        status,
+        notice,
+        transportState,
+        play,
+        pause,
+        stop,
+        reset,
+        isMetronomeOn,
+        toggleMetronome,
+    } = useDaw();
     const isReady = status === "ready";
     const isPlaying = transportState === "playing";
     const statusMessage = statusMessages[status];
@@ -146,6 +218,16 @@ export const TopPanel = () => {
                     onClick={reset}
                 >
                     <SkipBack />
+                </Button>
+                <Button
+                    size="icon"
+                    variant={isMetronomeOn ? "default" : "outline"}
+                    aria-label="Metronome"
+                    aria-pressed={isMetronomeOn}
+                    title="Metronome (K)"
+                    onClick={toggleMetronome}
+                >
+                    <Metronome />
                 </Button>
             </div>
 

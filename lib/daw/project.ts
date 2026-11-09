@@ -7,7 +7,7 @@ import {
     type Zippable,
 } from "fflate";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
-import type { Loop } from "./timeline";
+import { DEFAULT_BPM, MAX_BPM, MIN_BPM, type Loop } from "./timeline";
 import {
     createId,
     MASTER_TRACK_ID,
@@ -33,6 +33,7 @@ const FORMAT_VERSION = 1;
 export interface Song {
     tracks: Track[];
     loop: Loop | null;
+    bpm: number;
 }
 
 export interface OpenedProject extends Song {
@@ -65,7 +66,7 @@ const getUniqueAudioPath = (fileName: string, archive: Zippable) => {
 
 /** Packs the song and only the audio its regions still use. */
 export const createProjectArchive = async (
-    { tracks, loop }: Song,
+    { tracks, loop, bpm }: Song,
     getAudioFile: (audioId: string) => File | undefined
 ) => {
     const archive: Zippable = {};
@@ -91,6 +92,7 @@ export const createProjectArchive = async (
     const manifest = {
         format: FORMAT_NAME,
         version: FORMAT_VERSION,
+        bpm,
         loop,
         tracks: tracks.map((track) => ({
             name: track.name,
@@ -156,6 +158,17 @@ const readLoop = (value: unknown): Loop | null => {
     const loop = { start: asTime(raw.start), end: asTime(raw.end) };
 
     return loop.end > loop.start ? loop : failInvalid();
+};
+
+/** Projects saved before tempo could change don't have one. */
+const readBpm = (value: unknown) => {
+    if (value === undefined) {
+        return DEFAULT_BPM;
+    }
+
+    const bpm = asNumber(value);
+
+    return bpm >= MIN_BPM && bpm <= MAX_BPM ? bpm : failInvalid();
 };
 
 const unpack = (bytes: Uint8Array): Unzipped => {
@@ -290,6 +303,7 @@ export const readProjectArchive = async (
         // The rest of the app relies on the master being last.
         tracks: [...tracks.filter(({ isMaster }) => !isMaster), masters[0]],
         loop: readLoop(manifest.loop),
+        bpm: readBpm(manifest.bpm),
         audioFiles,
         skippedEffects: [...skippedEffects],
     };

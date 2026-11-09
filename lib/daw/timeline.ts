@@ -1,10 +1,18 @@
 import type { Track } from "./tracks";
 
-/** Both baked-in loops are exactly 4 bars long at this tempo. */
-export const BPM = 120;
+/** The tempo the baked-in loops were made at, which new songs start on. */
+export const DEFAULT_BPM = 120;
+export const MIN_BPM = 30;
+export const MAX_BPM = 300;
 export const BEATS_PER_BAR = 4;
-export const SECONDS_PER_BEAT = 60 / BPM;
-export const SECONDS_PER_BAR = SECONDS_PER_BEAT * BEATS_PER_BAR;
+
+export const clampBpm = (bpm: number) =>
+    Math.round(Math.min(Math.max(bpm, MIN_BPM), MAX_BPM));
+
+export const getSecondsPerBeat = (bpm: number) => 60 / bpm;
+
+export const getSecondsPerBar = (bpm: number) =>
+    getSecondsPerBeat(bpm) * BEATS_PER_BAR;
 
 /** A section of the timeline that repeats during playback, in seconds. */
 export interface Loop {
@@ -17,9 +25,8 @@ export const MIN_LOOP_SECONDS = 0.25;
 const MIN_TIMELINE_BARS = 32;
 const TIMELINE_PADDING_BARS = 8;
 
+/** Fixed whatever the tempo, so audio keeps its size when the grid changes. */
 export const PIXELS_PER_SECOND = 48;
-export const PIXELS_PER_BEAT = SECONDS_PER_BEAT * PIXELS_PER_SECOND;
-export const PIXELS_PER_BAR = SECONDS_PER_BAR * PIXELS_PER_SECOND;
 
 /** The bottom of the fader range is treated as silence. */
 export const MIN_VOLUME_DB = -60;
@@ -29,11 +36,22 @@ export const MAX_VOLUME_DB = 6;
 export const volumeToGain = (volume: number) =>
     volume <= MIN_VOLUME_DB ? 0 : 10 ** (volume / 20);
 
-export const snapToBeat = (seconds: number) =>
-    Math.round(seconds / SECONDS_PER_BEAT) * SECONDS_PER_BEAT;
+export const snapToBeat = (seconds: number, bpm: number) => {
+    const secondsPerBeat = getSecondsPerBeat(bpm);
 
-/** Long enough for every region, with room to drag past the last one. */
-export const getTimelineBars = (tracks: Track[]) => {
+    return Math.round(seconds / secondsPerBeat) * secondsPerBeat;
+};
+
+/**
+ * Long enough for every region, with room to drag past the last one. Bars get
+ * shorter as the tempo rises, which must not leave the loop past the end.
+ */
+export const getTimelineBars = (
+    tracks: Track[],
+    bpm: number,
+    loop: Loop | null
+) => {
+    const secondsPerBar = getSecondsPerBar(bpm);
     const songEnd = Math.max(
         0,
         ...tracks.flatMap(({ regions }) =>
@@ -43,12 +61,13 @@ export const getTimelineBars = (tracks: Track[]) => {
 
     return Math.max(
         MIN_TIMELINE_BARS,
-        Math.ceil(songEnd / SECONDS_PER_BAR) + TIMELINE_PADDING_BARS
+        Math.ceil(songEnd / secondsPerBar) + TIMELINE_PADDING_BARS,
+        Math.ceil((loop?.end ?? 0) / secondsPerBar)
     );
 };
 
-export const formatBarsBeats = (seconds: number) => {
-    const totalBeats = Math.floor(seconds / SECONDS_PER_BEAT + 1e-6);
+export const formatBarsBeats = (seconds: number, bpm: number) => {
+    const totalBeats = Math.floor(seconds / getSecondsPerBeat(bpm) + 1e-6);
     const bar = Math.floor(totalBeats / BEATS_PER_BAR) + 1;
     const beat = (totalBeats % BEATS_PER_BAR) + 1;
 

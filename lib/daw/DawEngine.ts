@@ -1,13 +1,8 @@
 import * as Tone from "tone";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
-import {
-    BPM,
-    getTimelineBars,
-    MIN_VOLUME_DB,
-    type Loop,
-    SECONDS_PER_BAR,
-} from "./timeline";
+import { Metronome } from "./metronome";
+import { MIN_VOLUME_DB, type Loop } from "./timeline";
 import {
     MASTER_TRACK_ID,
     type EffectInstance,
@@ -70,7 +65,7 @@ const METER_SAMPLES = 1024;
 const METER_FALL_DB_PER_SECOND = 30;
 /** How far ahead each loop repeat is queued, so it starts sample-accurately. */
 const LOOP_QUEUE_AHEAD = 0.15;
-const LOOP_QUEUE_INTERVAL = 0.025;
+const QUEUE_INTERVAL = 0.025;
 
 /**
  * Owns all Tone.js objects: one channel and effect chain per track, and one
@@ -99,7 +94,8 @@ export class DawEngine {
     private nextLoopStart = 0;
     /** The audio time of the latest repeat already queued. */
     private queuedLoopStart: number | null = null;
-    private loopTimer: number | null = null;
+    private queueTimer: number | null = null;
+    private metronome = new Metronome();
     private transportState: TransportState = "stopped";
     private frame: number | null = null;
     private positionListeners = new Set<Listener>();
@@ -110,7 +106,6 @@ export class DawEngine {
         // Everything is scheduled by hand, so Tone's scheduling lookahead would
         // only make the transport report a position ahead of what is audible.
         Tone.getContext().lookAhead = 0;
-        Tone.getTransport().bpm.value = BPM;
 
         const loaded = await Promise.all(
             sources.map(async ({ audioId, url }) => {
@@ -174,6 +169,7 @@ export class DawEngine {
             meter.dispose();
         });
         this.channels.clear();
+        this.metronome.dispose();
         this.buffers.clear();
         this.audioFiles.clear();
         this.waveforms.clear();
@@ -182,8 +178,8 @@ export class DawEngine {
         this.setTransportState("stopped");
     }
 
-    syncTracks(tracks: Track[]) {
-        this.timelineSeconds = getTimelineBars(tracks) * SECONDS_PER_BAR;
+    syncTracks(tracks: Track[], timelineSeconds: number) {
+        this.timelineSeconds = timelineSeconds;
         this.removeDeletedRegions(tracks);
 
         for (const track of tracks) {
@@ -234,6 +230,7 @@ export class DawEngine {
         this.loop = loop;
         transport.seconds = position;
         this.armLoop(position, now);
+        this.metronome.arm(position, now);
         this.regionVoices.forEach((voice) => {
             this.scheduleVoice(
                 voice,
@@ -241,6 +238,25 @@ export class DawEngine {
                 this.wrapPosition(position + START_DELAY)
             );
         });
+    }
+
+    /**
+     * Only the click needs to know the tempo. Regions are placed in seconds and
+     * the Transport just counts seconds, so the audio carries on unchanged.
+     */
+    setBpm(bpm: number) {
+        this.metronome.setBpm(bpm);
+
+        if (this.transportState === "playing") {
+            this.metronome.arm(
+                this.wrapPosition(Tone.getTransport().seconds),
+                Tone.now()
+            );
+        }
+    }
+
+    setMetronomeEnabled(isEnabled: boolean) {
+        this.metronome.setEnabled(isEnabled);
     }
 
     /** Starts playback, always from the loop's start when there is a loop. */
@@ -552,13 +568,15 @@ export class DawEngine {
 
         transport.start(startAt);
         this.armLoop(position, startAt);
+        this.metronome.arm(position, startAt);
+        this.metronome.queue(this.activeLoop);
         this.regionVoices.forEach((voice) => {
             this.scheduleVoice(voice, startAt, position);
         });
         // Unlike animation frames, this keeps running in a background tab.
-        this.loopTimer = Tone.getContext().setInterval(
-            this.queueLoopRepeats,
-            LOOP_QUEUE_INTERVAL
+        this.queueTimer = Tone.getContext().setInterval(
+            this.queueAhead,
+            QUEUE_INTERVAL
         );
         this.frame = requestAnimationFrame(this.tick);
     }
@@ -571,12 +589,13 @@ export class DawEngine {
         transport.stop();
         transport.seconds = position;
         this.regionVoices.forEach(({ player }) => player.stop());
+        this.metronome.cancelUpcoming();
         this.activeLoop = null;
         this.queuedLoopStart = null;
 
-        if (this.loopTimer !== null) {
-            Tone.getContext().clearInterval(this.loopTimer);
-            this.loopTimer = null;
+        if (this.queueTimer !== null) {
+            Tone.getContext().clearInterval(this.queueTimer);
+            this.queueTimer = null;
         }
 
         if (this.frame !== null) {
@@ -596,7 +615,12 @@ export class DawEngine {
         }
     }
 
-    private queueLoopRepeats = () => {
+    private queueAhead = () => {
+        this.queueLoopRepeats();
+        this.metronome.queue(this.activeLoop);
+    };
+
+    private queueLoopRepeats() {
         const loop = this.activeLoop;
 
         if (!loop) {
@@ -612,7 +636,7 @@ export class DawEngine {
             this.queuedLoopStart = when;
             this.nextLoopStart = when + loop.end - loop.start;
         }
-    };
+    }
 
     private wrapPosition(seconds: number) {
         const loop = this.activeLoop;
