@@ -49,3 +49,27 @@ export const createEffectInstance = (type: string): EffectInstance => ({
     ),
     bypassed: false,
 });
+
+/**
+ * Rebuilds an effect from a saved project. Params the file doesn't have keep
+ * their defaults, so old projects still open after an effect gains a param.
+ */
+export const restoreEffectInstance = (
+    type: string,
+    savedValues: Record<string, unknown>,
+    bypassed: boolean
+): EffectInstance => {
+    const effect = createEffectInstance(type);
+
+    for (const [key, spec] of Object.entries(
+        getEffectDefinition(type).params
+    )) {
+        const saved = savedValues[key];
+
+        if (typeof saved === "number" && Number.isFinite(saved)) {
+            effect.values[key] = Math.min(Math.max(saved, spec.min), spec.max);
+        }
+    }
+
+    return { ...effect, bypassed };
+};

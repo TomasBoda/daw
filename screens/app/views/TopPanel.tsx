@@ -1,10 +1,18 @@
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuShortcut,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { usePlayhead, useDaw } from "@/hooks/useDaw";
 import { BPM, formatBarsBeats, formatClock } from "@/lib/daw/timeline";
 import { Pause, Play, SkipBack, Square } from "lucide-react";
 
 const statusMessages = {
-    loading: "Loading loops…",
+    loading: "Loading audio…",
     error: "Couldn't load the loops",
     ready: null,
 };
@@ -36,6 +44,55 @@ const PositionDisplay = () => {
     );
 };
 
+const FileMenu = () => {
+    const {
+        status,
+        projectName,
+        hasUnsavedChanges,
+        saveProject,
+        saveProjectAs,
+        openProject,
+    } = useDaw();
+    const isReady = status === "ready";
+
+    return (
+        <div className="absolute left-4 flex items-center gap-2">
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    render={<Button size="sm" variant="outline" />}
+                >
+                    File
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-44">
+                    <DropdownMenuItem disabled={!isReady} onClick={openProject}>
+                        Open…
+                        <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem disabled={!isReady} onClick={saveProject}>
+                        Save
+                        <DropdownMenuShortcut>⌘S</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!isReady}
+                        onClick={saveProjectAs}
+                    >
+                        Save As…
+                        <DropdownMenuShortcut>⇧⌘S</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <span
+                className="max-w-40 truncate text-xs text-muted-foreground"
+                title={hasUnsavedChanges ? "Unsaved changes" : undefined}
+            >
+                {projectName}
+                {hasUnsavedChanges && " •"}
+            </span>
+        </div>
+    );
+};
+
 export const TopPanel = () => {
     const { status, notice, transportState, play, pause, stop, reset } =
         useDaw();
@@ -45,6 +102,8 @@ export const TopPanel = () => {
 
     return (
         <div className="relative flex h-20 w-full shrink-0 items-center justify-center gap-6 border-b bg-muted/50 px-4">
+            <FileMenu />
+
             <div className="flex items-center gap-1">
                 <Button
                     size="icon"

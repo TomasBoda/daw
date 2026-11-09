@@ -3,6 +3,17 @@
 import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
 import type { EffectProcessor } from "@/lib/daw/effects/effect";
 import { createEffectInstance } from "@/lib/daw/effects/registry";
+import {
+    createProjectArchive,
+    ProjectFileError,
+    readProjectArchive,
+    type Song,
+} from "@/lib/daw/project";
+import {
+    getPickedProjectName,
+    pickProjectFile,
+    writeProjectFile,
+} from "@/lib/daw/projectFiles";
 import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
 import { getTimelineBars, type Loop } from "@/lib/daw/timeline";
 import {
@@ -35,6 +46,12 @@ type DawContextType = {
     status: DawStatus;
     /** A short-lived message about an action that could not be completed. */
     notice: string | null;
+    projectName: string;
+    hasUnsavedChanges: boolean;
+    /** Saves over the current file, or asks where if it has never been saved. */
+    saveProject: () => void;
+    saveProjectAs: () => void;
+    openProject: () => void;
     selectedTrackId: string | null;
     selectedRegionId: string | null;
     /** Open effect windows, from the back of the stack to the front. */
@@ -99,6 +116,7 @@ interface DawProviderProps {
 }
 
 const NOTICE_DURATION = 4000;
+const DEFAULT_PROJECT_NAME = "Untitled";
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
@@ -120,7 +138,23 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
     const [loop, setLoop] = useState<Loop | null>(null);
     const copiedRegion = useRef<Region | null>(null);
+    const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
+    /** The song as last saved or opened, which edits are compared against. */
+    const [savedSong, setSavedSong] = useState<Song | null>(null);
+    const projectHandle = useRef<FileSystemFileHandle | null>(null);
+    /** Browsers refuse a second file picker while one is open. */
+    const isProjectTaskRunning = useRef(false);
     const timelineBars = getTimelineBars(tracks);
+
+    // The baked-in song only exists once its audio has loaded.
+    if (status === "ready" && !savedSong) {
+        setSavedSong({ tracks, loop });
+    }
+
+    const hasUnsavedChanges =
+        savedSong !== null &&
+        (savedSong.tracks !== tracks || savedSong.loop !== loop);
+
     const transportState = useSyncExternalStore(
         engine.subscribeTransportState,
         engine.getTransportState,
@@ -191,6 +225,112 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         },
         [updateTrack]
     );
+
+    const saveTo = useCallback(
+        async (handle: FileSystemFileHandle | null) => {
+            if (isProjectTaskRunning.current || status !== "ready") {
+                return;
+            }
+
+            isProjectTaskRunning.current = true;
+
+            const song = { tracks, loop };
+
+            try {
+                const saved = await writeProjectFile(
+                    () => createProjectArchive(song, engine.getAudioFile),
+                    projectName,
+                    handle
+                );
+
+                if (saved) {
+                    projectHandle.current = saved.handle;
+                    setProjectName(saved.name);
+                    setSavedSong(song);
+                    setNotice(null);
+                }
+            } catch (error) {
+                console.warn("Failed to save project", error);
+                setNotice(`Couldn't save "${projectName}"`);
+            } finally {
+                isProjectTaskRunning.current = false;
+            }
+        },
+        [engine, tracks, loop, status, projectName]
+    );
+
+    const saveProject = useCallback(
+        () => saveTo(projectHandle.current),
+        [saveTo]
+    );
+    const saveProjectAs = useCallback(() => saveTo(null), [saveTo]);
+
+    const openProject = useCallback(async () => {
+        if (isProjectTaskRunning.current || status !== "ready") {
+            return;
+        }
+
+        isProjectTaskRunning.current = true;
+
+        let isLoading = false;
+
+        try {
+            const picked = await pickProjectFile();
+
+            if (!picked) {
+                return;
+            }
+
+            // Asked after picking, since a dialog would use up the user gesture
+            // that the file picker needs.
+            if (
+                hasUnsavedChanges &&
+                !window.confirm(
+                    `Discard unsaved changes to "${projectName}" and open "${getPickedProjectName(picked)}"?`
+                )
+            ) {
+                return;
+            }
+
+            isLoading = true;
+            setStatus("loading");
+            setNotice(null);
+
+            const project = await readProjectArchive(picked.file);
+
+            await engine.replaceAudio(project.audioFiles);
+
+            setTracks(project.tracks);
+            setLoop(project.loop);
+            setSavedSong({ tracks: project.tracks, loop: project.loop });
+            setProjectName(getPickedProjectName(picked));
+            projectHandle.current = picked.handle;
+            setSelection({ trackId: null, regionId: null });
+            setOpenEffectIds([]);
+            // Its audio belongs to the project that was just closed.
+            copiedRegion.current = null;
+            setStatus("ready");
+
+            if (project.skippedEffects.length > 0) {
+                setNotice(
+                    `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
+                );
+            }
+        } catch (error) {
+            console.warn("Failed to open project", error);
+            setNotice(
+                error instanceof ProjectFileError
+                    ? error.message
+                    : "Couldn't open that project"
+            );
+
+            if (isLoading) {
+                setStatus("ready");
+            }
+        } finally {
+            isProjectTaskRunning.current = false;
+        }
+    }, [engine, status, hasUnsavedChanges, projectName]);
 
     useEffect(() => {
         let isCancelled = false;
@@ -340,6 +480,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     copySelectedRegion(event);
                 } else if (key === "v") {
                     pasteAtPlayhead(event);
+                } else if (key === "s") {
+                    // Also stops the browser from saving the web page.
+                    event.preventDefault();
+
+                    if (event.shiftKey) {
+                        saveProjectAs();
+                    } else {
+                        saveProject();
+                    }
+                } else if (key === "o") {
+                    event.preventDefault();
+                    openProject();
                 }
             } else if (key === "backspace" || key === "delete") {
                 deleteSelectedRegion(event);
@@ -353,7 +505,17 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         window.addEventListener("keydown", handleKeyDown);
 
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [engine, tracks, selection, status, updateTrack, copyRegion]);
+    }, [
+        engine,
+        tracks,
+        selection,
+        status,
+        updateTrack,
+        copyRegion,
+        saveProject,
+        saveProjectAs,
+        openProject,
+    ]);
 
     const context = useMemo<DawContextType>(
         () => ({
@@ -361,6 +523,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             timelineBars,
             status,
             notice,
+            projectName,
+            hasUnsavedChanges,
+            saveProject,
+            saveProjectAs,
+            openProject,
             selectedTrackId: selection.trackId,
             selectedRegionId: selection.regionId,
             openEffectIds,
@@ -530,6 +697,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             timelineBars,
             status,
             notice,
+            projectName,
+            hasUnsavedChanges,
+            saveProject,
+            saveProjectAs,
+            openProject,
             selection,
             openEffectIds,
             loop,

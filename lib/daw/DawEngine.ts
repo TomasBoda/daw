@@ -24,6 +24,11 @@ interface AudioSource {
     url: string;
 }
 
+interface DecodedAudio {
+    file: File;
+    buffer: AudioBuffer;
+}
+
 interface ActiveEffect {
     processor: EffectProcessor;
     values: EffectInstance["values"];
@@ -75,6 +80,8 @@ const LOOP_QUEUE_INTERVAL = 0.025;
  */
 export class DawEngine {
     private buffers = new Map<string, AudioBuffer>();
+    /** The original files, which is what a saved project contains. */
+    private audioFiles = new Map<string, File>();
     private waveforms = new Map<string, string>();
     private channels = new Map<string, TrackChannel>();
     private regionVoices = new Map<string, RegionVoice>();
@@ -107,11 +114,22 @@ export class DawEngine {
 
         const loaded = await Promise.all(
             sources.map(async ({ audioId, url }) => {
-                const buffer = await Tone.ToneAudioBuffer.load(url);
+                const response = await fetch(url);
 
-                this.storeAudio(audioId, buffer);
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch ${url}`);
+                }
 
-                return [audioId, buffer.duration] as const;
+                const audio = await this.decode(
+                    new File(
+                        [await response.blob()],
+                        url.split("/").pop() as string
+                    )
+                );
+
+                this.storeAudio(audioId, audio);
+
+                return [audioId, audio.buffer.duration] as const;
             })
         );
 
@@ -120,13 +138,29 @@ export class DawEngine {
 
     /** Decodes a local file and resolves with its duration. */
     async importAudio(audioId: string, file: File): Promise<number> {
-        const buffer = await Tone.getContext().decodeAudioData(
-            await file.arrayBuffer()
+        const audio = await this.decode(file);
+
+        this.storeAudio(audioId, audio);
+
+        return audio.buffer.duration;
+    }
+
+    /**
+     * Clears the whole song and keeps only these files. Decoding comes first,
+     * so a damaged file leaves the current song playing untouched.
+     */
+    async replaceAudio(files: Map<string, File>) {
+        const decoded = await Promise.all(
+            [...files].map(
+                async ([audioId, file]) =>
+                    [audioId, await this.decode(file)] as const
+            )
         );
 
-        this.storeAudio(audioId, buffer);
-
-        return buffer.duration;
+        this.unload();
+        decoded.forEach(([audioId, audio]) => {
+            this.storeAudio(audioId, audio);
+        });
     }
 
     unload() {
@@ -141,6 +175,7 @@ export class DawEngine {
         });
         this.channels.clear();
         this.buffers.clear();
+        this.audioFiles.clear();
         this.waveforms.clear();
         this.returnPosition = 0;
         this.moveTransport(0);
@@ -295,6 +330,8 @@ export class DawEngine {
 
     getWaveform = (audioId: string) => this.waveforms.get(audioId);
 
+    getAudioFile = (audioId: string) => this.audioFiles.get(audioId);
+
     /**
      * The track's current peak in dB. It jumps up instantly and falls at a
      * fixed rate, however often it is read.
@@ -337,8 +374,21 @@ export class DawEngine {
         }
     };
 
-    private storeAudio(audioId: string, buffer: AudioBuffer) {
+    /** Keeps a copy of the bytes, as the file on disk may change or vanish. */
+    private async decode(file: File): Promise<DecodedAudio> {
+        const bytes = await file.arrayBuffer();
+        // Decoding empties `bytes`, so this has to be copied before that.
+        const copy = new File([bytes], file.name, { type: file.type });
+
+        return {
+            file: copy,
+            buffer: await Tone.getContext().decodeAudioData(bytes),
+        };
+    }
+
+    private storeAudio(audioId: string, { file, buffer }: DecodedAudio) {
         this.buffers.set(audioId, buffer);
+        this.audioFiles.set(audioId, file);
         this.waveforms.set(audioId, createWaveform(buffer));
     }
 

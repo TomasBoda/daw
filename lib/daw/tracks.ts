@@ -76,8 +76,8 @@ const createTrack = (id: string, name: string, index: number): Track => ({
 
 /** The master is always the last track in the list. */
 export const BAKED_IN_TRACKS: Track[] = [
-    createTrack("beat", "Beat", 0),
-    createTrack("bass", "Bass", 1),
+    createTrack("beat", "Track 1", 0),
+    createTrack("bass", "Track 2", 1),
     {
         ...createTrack(MASTER_TRACK_ID, "Master", 0),
         color: "oklch(0.65 0 0)",

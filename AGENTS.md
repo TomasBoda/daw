@@ -34,11 +34,13 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/regions.ts`                  | No-overlap placement and trimming rules                                  |
 | `lib/daw/timeline.ts`                 | Tempo, pixel scale, snapping, timeline length, formatting                |
 | `lib/daw/waveform.ts`                 | Builds the SVG waveform outline from decoded audio                       |
+| `lib/daw/project.ts`                  | The `.daw` project format: packing, reading and validating               |
+| `lib/daw/projectFiles.ts`             | File pickers, saving over a file, and the download fallback              |
 | `lib/daw/effects/effect.ts`           | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
 | `screens/app/AppScreen.tsx`           | Page layout                                                              |
-| `screens/app/views/TopPanel.tsx`      | Transport buttons and position display                                   |
+| `screens/app/views/TopPanel.tsx`      | File menu, transport buttons and position display                        |
 | `screens/app/views/SidebarPanel.tsx`  | Track headers                                                            |
 | `screens/app/views/TracksPanel.tsx`   | Loop strip, ruler, playhead, lanes, region drag and trim                 |
 | `screens/app/views/BottomPanel.tsx`   | Mixer strips                                                             |
@@ -66,6 +68,8 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 **The master is an ordinary `Track` with `isMaster: true`.** It is always the last item in `tracks`, so code that adds tracks must insert before it. It can't hold regions and has no Solo button.
 
 **Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs.
+
+**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them.
 
 ### Adding an effect
 
@@ -115,6 +119,8 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Selection:** single region and single track. Selecting a region also selects its track.
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.
+- **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead.
+- **Opening** asks before discarding unsaved changes, starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
 
 ## Tone.js and Web Audio traps
 
@@ -151,6 +157,7 @@ When testing from an automated browser pane:
 - Analysers attached from outside the app stop receiving audio once the graph goes idle. Attach a new one for each playback.
 - Open effect windows sit above the timeline and can intercept clicks aimed at regions.
 - The console keeps old hot-reload errors, so collect errors with your own listener after reloading.
+- Native file pickers can't be driven. Stub `window.showSaveFilePicker` and `window.showOpenFilePicker` to capture and supply `.daw` blobs, or set them to `undefined` to test the download fallback.
 
 ## Conventions
 
@@ -161,4 +168,4 @@ When testing from an automated browser pane:
 
 ## Not built yet
 
-Saving and loading projects (everything is lost on reload), undo, deleting tracks, track pan, tempo changes, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Autosave (unsaved work is lost on reload), undo, deleting tracks, track pan, tempo changes, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
