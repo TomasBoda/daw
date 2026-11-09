@@ -1,0 +1,574 @@
+"use client";
+
+import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
+import type { EffectProcessor } from "@/lib/daw/effects/effect";
+import { createEffectInstance } from "@/lib/daw/effects/registry";
+import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
+import { getTimelineBars, type Loop } from "@/lib/daw/timeline";
+import {
+    BAKED_IN_LOOPS,
+    BAKED_IN_TRACKS,
+    createEmptyTrack,
+    createId,
+    type EffectInstance,
+    type Region,
+    type RegionRange,
+    type Track,
+} from "@/lib/daw/tracks";
+import {
+    createContext,
+    ReactNode,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
+
+export type DawStatus = "loading" | "ready" | "error";
+
+type DawContextType = {
+    tracks: Track[];
+    timelineBars: number;
+    status: DawStatus;
+    /** A short-lived message about an action that could not be completed. */
+    notice: string | null;
+    selectedTrackId: string | null;
+    selectedRegionId: string | null;
+    /** Open effect windows, from the back of the stack to the front. */
+    openEffectIds: string[];
+    /** The section that repeats during playback, if there is one. */
+    loop: Loop | null;
+    setLoop: (loop: Loop | null) => void;
+    transportState: TransportState;
+    play: () => void;
+    /** Like `play`, but stays at the playhead instead of jumping to a loop. */
+    resume: () => void;
+    pause: () => void;
+    stop: () => void;
+    reset: () => void;
+    seek: (seconds: number) => void;
+    addTrack: () => void;
+    importAudio: (trackId: string, file: File) => Promise<void>;
+    moveRegion: (
+        regionId: string,
+        toTrackId: string,
+        startTime: number
+    ) => void;
+    copyRegion: (source: Region, toTrackId: string, startTime: number) => void;
+    trimRegion: (trackId: string, regionId: string, range: RegionRange) => void;
+    selectTrack: (trackId: string) => void;
+    selectRegion: (trackId: string, regionId: string | null) => void;
+    setTrackVolume: (id: string, volume: number) => void;
+    toggleTrackMute: (id: string) => void;
+    toggleTrackSolo: (id: string) => void;
+    addEffect: (trackId: string, type: string) => void;
+    replaceEffect: (trackId: string, effectId: string, type: string) => void;
+    removeEffect: (trackId: string, effectId: string) => void;
+    /** Moves an effect so it sits before the one currently at `toIndex`. */
+    moveEffect: (trackId: string, effectId: string, toIndex: number) => void;
+    setEffectValue: (
+        trackId: string,
+        effectId: string,
+        param: string,
+        value: number
+    ) => void;
+    toggleEffectBypass: (trackId: string, effectId: string) => void;
+    /** Opens an effect's window, or brings it to the front if already open. */
+    openEffectWindow: (effectId: string) => void;
+    closeEffectWindow: (effectId: string) => void;
+    subscribePlayhead: (listener: () => void) => () => void;
+    getPlayhead: () => number;
+    getWaveform: (audioId: string) => string | undefined;
+    getEffectProcessor: (effectId: string) => EffectProcessor | undefined;
+    getTrackLevel: (trackId: string) => number;
+};
+
+interface Selection {
+    trackId: string | null;
+    /** When set, this region is always on the selected track. */
+    regionId: string | null;
+}
+
+const DawContext = createContext<DawContextType | undefined>(undefined);
+
+interface DawProviderProps {
+    children: ReactNode;
+}
+
+const NOTICE_DURATION = 4000;
+
+const getServerPlayhead = () => 0;
+const getServerTransportState = (): TransportState => "stopped";
+
+const isTextEntry = (target: EventTarget | null) =>
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+        target.matches("textarea, input:not([type=range]):not([type=file])"));
+
+export const DawProvider = ({ children }: DawProviderProps) => {
+    const [engine] = useState(() => new DawEngine());
+    const [tracks, setTracks] = useState(BAKED_IN_TRACKS);
+    const [status, setStatus] = useState<DawStatus>("loading");
+    const [notice, setNotice] = useState<string | null>(null);
+    const [selection, setSelection] = useState<Selection>({
+        trackId: null,
+        regionId: null,
+    });
+    const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
+    const [loop, setLoop] = useState<Loop | null>(null);
+    const copiedRegion = useRef<Region | null>(null);
+    const timelineBars = getTimelineBars(tracks);
+    const transportState = useSyncExternalStore(
+        engine.subscribeTransportState,
+        engine.getTransportState,
+        getServerTransportState
+    );
+
+    const updateTrack = useCallback(
+        (id: string, update: (track: Track) => Partial<Track>) => {
+            setTracks((current) =>
+                current.map((track) =>
+                    track.id === id ? { ...track, ...update(track) } : track
+                )
+            );
+        },
+        []
+    );
+
+    const updateEffects = useCallback(
+        (
+            trackId: string,
+            update: (effects: EffectInstance[]) => EffectInstance[]
+        ) => {
+            updateTrack(trackId, ({ effects }) => ({
+                effects: update(effects),
+            }));
+        },
+        [updateTrack]
+    );
+
+    const updateEffect = useCallback(
+        (
+            trackId: string,
+            effectId: string,
+            update: (effect: EffectInstance) => Partial<EffectInstance>
+        ) => {
+            updateEffects(trackId, (effects) =>
+                effects.map((effect) =>
+                    effect.id === effectId
+                        ? { ...effect, ...update(effect) }
+                        : effect
+                )
+            );
+        },
+        [updateEffects]
+    );
+
+    const openEffectWindow = useCallback((effectId: string) => {
+        setOpenEffectIds((current) =>
+            current[current.length - 1] === effectId
+                ? current
+                : [...current.filter((id) => id !== effectId), effectId]
+        );
+    }, []);
+
+    const closeEffectWindow = useCallback((effectId: string) => {
+        setOpenEffectIds((current) => current.filter((id) => id !== effectId));
+    }, []);
+
+    /** Adds a copy of a region to a track and selects the copy. */
+    const copyRegion = useCallback(
+        (source: Region, toTrackId: string, startTime: number) => {
+            const copy = { ...source, id: createId("region"), startTime };
+
+            updateTrack(toTrackId, ({ regions }) => ({
+                regions: [...regions, copy],
+            }));
+            setSelection({ trackId: toTrackId, regionId: copy.id });
+        },
+        [updateTrack]
+    );
+
+    useEffect(() => {
+        let isCancelled = false;
+
+        engine
+            .load(BAKED_IN_LOOPS)
+            .then((durations) => {
+                if (isCancelled) {
+                    return;
+                }
+
+                setTracks((current) =>
+                    current.map((track) => {
+                        const loop = BAKED_IN_LOOPS.find(
+                            ({ trackId }) => trackId === track.id
+                        );
+
+                        if (!loop) {
+                            return track;
+                        }
+
+                        const region: Region = {
+                            id: loop.audioId,
+                            audioId: loop.audioId,
+                            name: loop.name,
+                            startTime: 0,
+                            audioOffset: 0,
+                            duration: durations[loop.audioId],
+                            audioDuration: durations[loop.audioId],
+                        };
+
+                        return { ...track, regions: [region] };
+                    })
+                );
+                setStatus("ready");
+            })
+            .catch((error: unknown) => {
+                if (!isCancelled) {
+                    console.error("Failed to load audio", error);
+                    setStatus("error");
+                }
+            });
+
+        return () => {
+            isCancelled = true;
+            engine.unload();
+        };
+    }, [engine]);
+
+    useEffect(() => {
+        engine.syncTracks(tracks);
+    }, [engine, tracks]);
+
+    useEffect(() => {
+        engine.setLoop(loop);
+    }, [engine, loop]);
+
+    useEffect(() => {
+        if (!notice) {
+            return;
+        }
+
+        const timeout = setTimeout(() => setNotice(null), NOTICE_DURATION);
+
+        return () => clearTimeout(timeout);
+    }, [notice]);
+
+    useEffect(() => {
+        const copySelectedRegion = (event: KeyboardEvent) => {
+            const region = tracks
+                .flatMap(({ regions }) => regions)
+                .find(({ id }) => id === selection.regionId);
+
+            if (region) {
+                event.preventDefault();
+                copiedRegion.current = region;
+            }
+        };
+
+        const pasteAtPlayhead = (event: KeyboardEvent) => {
+            const copied = copiedRegion.current;
+            const track = tracks.find(({ id }) => id === selection.trackId);
+
+            if (!copied || !track) {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (track.isMaster) {
+                setNotice("Regions can't be placed on the master track");
+
+                return;
+            }
+
+            const startTime = engine.getPosition();
+
+            if (!isRangeFree(track.regions, startTime, copied.duration)) {
+                setNotice("Can't paste here: it would overlap another region");
+
+                return;
+            }
+
+            copyRegion(copied, track.id, startTime);
+            setNotice(null);
+        };
+
+        const deleteSelectedRegion = (event: KeyboardEvent) => {
+            const { trackId, regionId } = selection;
+
+            if (!trackId || !regionId) {
+                return;
+            }
+
+            event.preventDefault();
+            updateTrack(trackId, ({ regions }) => ({
+                regions: regions.filter(({ id }) => id !== regionId),
+            }));
+            setSelection({ trackId, regionId: null });
+        };
+
+        const togglePlayback = (event: KeyboardEvent) => {
+            // Also stops a focused button from being pressed by this key.
+            event.preventDefault();
+
+            if (engine.getTransportState() === "playing") {
+                engine.pause();
+            } else if (status === "ready") {
+                engine.play();
+            }
+        };
+
+        const goToStart = (event: KeyboardEvent) => {
+            event.preventDefault();
+            engine.seek(0);
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.repeat || isTextEntry(event.target)) {
+                return;
+            }
+
+            const key = event.key.toLowerCase();
+
+            if (event.metaKey || event.ctrlKey) {
+                if (key === "c") {
+                    copySelectedRegion(event);
+                } else if (key === "v") {
+                    pasteAtPlayhead(event);
+                }
+            } else if (key === "backspace" || key === "delete") {
+                deleteSelectedRegion(event);
+            } else if (key === " ") {
+                togglePlayback(event);
+            } else if (key === "enter") {
+                goToStart(event);
+            }
+        };
+
+        window.addEventListener("keydown", handleKeyDown);
+
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [engine, tracks, selection, status, updateTrack, copyRegion]);
+
+    const context = useMemo<DawContextType>(
+        () => ({
+            tracks,
+            timelineBars,
+            status,
+            notice,
+            selectedTrackId: selection.trackId,
+            selectedRegionId: selection.regionId,
+            openEffectIds,
+            loop,
+            setLoop,
+            transportState,
+            play: engine.play,
+            resume: engine.resume,
+            pause: engine.pause,
+            stop: engine.stop,
+            reset: engine.reset,
+            seek: engine.seek,
+            addTrack: () => {
+                const id = createId("track");
+
+                // Inserted before the master, which always stays last.
+                setTracks((current) => [
+                    ...current.slice(0, -1),
+                    createEmptyTrack(id, current.length - 1),
+                    current[current.length - 1],
+                ]);
+                setSelection({ trackId: id, regionId: null });
+            },
+            importAudio: async (trackId, file) => {
+                const audioId = createId("audio");
+                const regionId = createId("region");
+                const position = engine.getPosition();
+
+                setNotice(null);
+                updateTrack(trackId, () => ({ isImporting: true }));
+
+                try {
+                    const duration = await engine.importAudio(audioId, file);
+
+                    updateTrack(trackId, ({ regions }) => ({
+                        isImporting: false,
+                        regions: [
+                            ...regions,
+                            {
+                                id: regionId,
+                                audioId,
+                                name: file.name.replace(/\.[^.]+$/, ""),
+                                startTime: findFreeStart(
+                                    regions,
+                                    position,
+                                    duration
+                                ),
+                                audioOffset: 0,
+                                duration,
+                                audioDuration: duration,
+                            },
+                        ],
+                    }));
+                } catch (error) {
+                    console.warn("Failed to import audio", error);
+                    updateTrack(trackId, () => ({ isImporting: false }));
+                    setNotice(`Couldn't read "${file.name}" as audio`);
+                }
+            },
+            moveRegion: (regionId, toTrackId, startTime) => {
+                setTracks((current) => {
+                    const moved = current
+                        .flatMap(({ regions }) => regions)
+                        .find(({ id }) => id === regionId);
+
+                    if (!moved) {
+                        return current;
+                    }
+
+                    return current.map((track) => {
+                        const regions = track.regions.filter(
+                            ({ id }) => id !== regionId
+                        );
+
+                        return {
+                            ...track,
+                            regions:
+                                track.id === toTrackId
+                                    ? [...regions, { ...moved, startTime }]
+                                    : regions,
+                        };
+                    });
+                });
+                setSelection({ trackId: toTrackId, regionId });
+            },
+            copyRegion,
+            trimRegion: (trackId, regionId, range) =>
+                updateTrack(trackId, ({ regions }) => ({
+                    regions: regions.map((region) =>
+                        region.id === regionId
+                            ? { ...region, ...range }
+                            : region
+                    ),
+                })),
+            selectTrack: (trackId) =>
+                setSelection((current) =>
+                    current.trackId === trackId
+                        ? current
+                        : { trackId, regionId: null }
+                ),
+            selectRegion: (trackId, regionId) =>
+                setSelection({ trackId, regionId }),
+            setTrackVolume: (id, volume) => updateTrack(id, () => ({ volume })),
+            toggleTrackMute: (id) =>
+                updateTrack(id, ({ muted }) => ({ muted: !muted })),
+            toggleTrackSolo: (id) =>
+                updateTrack(id, ({ soloed }) => ({ soloed: !soloed })),
+            addEffect: (trackId, type) => {
+                const effect = createEffectInstance(type);
+
+                updateEffects(trackId, (effects) => [...effects, effect]);
+                openEffectWindow(effect.id);
+            },
+            replaceEffect: (trackId, effectId, type) => {
+                const replacement = createEffectInstance(type);
+
+                updateEffects(trackId, (effects) =>
+                    effects.map((effect) =>
+                        effect.id === effectId ? replacement : effect
+                    )
+                );
+                closeEffectWindow(effectId);
+                openEffectWindow(replacement.id);
+            },
+            removeEffect: (trackId, effectId) => {
+                updateEffects(trackId, (effects) =>
+                    effects.filter(({ id }) => id !== effectId)
+                );
+                closeEffectWindow(effectId);
+            },
+            moveEffect: (trackId, effectId, toIndex) =>
+                updateEffects(trackId, (effects) => {
+                    const fromIndex = effects.findIndex(
+                        ({ id }) => id === effectId
+                    );
+                    const reordered = effects.filter(
+                        ({ id }) => id !== effectId
+                    );
+
+                    reordered.splice(
+                        fromIndex < toIndex ? toIndex - 1 : toIndex,
+                        0,
+                        effects[fromIndex]
+                    );
+
+                    return reordered;
+                }),
+            setEffectValue: (trackId, effectId, param, value) =>
+                updateEffect(trackId, effectId, ({ values }) => ({
+                    values: { ...values, [param]: value },
+                })),
+            toggleEffectBypass: (trackId, effectId) =>
+                updateEffect(trackId, effectId, ({ bypassed }) => ({
+                    bypassed: !bypassed,
+                })),
+            openEffectWindow,
+            closeEffectWindow,
+            subscribePlayhead: engine.subscribePosition,
+            getPlayhead: engine.getPosition,
+            getWaveform: engine.getWaveform,
+            getEffectProcessor: engine.getEffectProcessor,
+            getTrackLevel: engine.getTrackLevel,
+        }),
+        [
+            engine,
+            tracks,
+            timelineBars,
+            status,
+            notice,
+            selection,
+            openEffectIds,
+            loop,
+            transportState,
+            updateTrack,
+            updateEffects,
+            updateEffect,
+            openEffectWindow,
+            closeEffectWindow,
+            copyRegion,
+        ]
+    );
+
+    return (
+        <DawContext.Provider value={context}>{children}</DawContext.Provider>
+    );
+};
+
+/** Hook that exposes the song state and transport controls of the DAW */
+export const useDaw = () => {
+    const context = useContext(DawContext);
+
+    if (!context) {
+        throw new Error("useDaw must be used within a DawProvider");
+    }
+
+    return context;
+};
+
+/**
+ * Current playhead position in seconds. This is separate from `useDaw` because
+ * it changes every frame and only the components showing it should re-render.
+ */
+export const usePlayhead = () => {
+    const { subscribePlayhead, getPlayhead } = useDaw();
+
+    return useSyncExternalStore(
+        subscribePlayhead,
+        getPlayhead,
+        getServerPlayhead
+    );
+};

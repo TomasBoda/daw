@@ -7,3 +7,158 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# DAW project guide
+
+A browser DAW modelled on Logic Pro. Built with Next.js 16, React 19, TypeScript, Tone.js 15, Tailwind 4 and shadcn (`base-vega` style, built on Base UI rather than Radix). The app lives at `/app`; `/` is still a placeholder page.
+
+## Commands
+
+```bash
+npm run dev        # http://localhost:3000/app
+npm run typecheck
+npm run lint
+npm run build
+npx prettier --write lib/daw hooks/useDaw.tsx screens   # format the app code
+```
+
+There is no automated test suite. Verify audio behaviour in the browser (see [Verifying changes](#verifying-changes)).
+
+## Where things are
+
+| Path                                  | Purpose                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| `hooks/useDaw.tsx`                    | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
+| `lib/daw/DawEngine.ts`                | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
+| `lib/daw/tracks.ts`                   | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
+| `lib/daw/regions.ts`                  | No-overlap placement and trimming rules                                  |
+| `lib/daw/timeline.ts`                 | Tempo, pixel scale, snapping, timeline length, formatting                |
+| `lib/daw/waveform.ts`                 | Builds the SVG waveform outline from decoded audio                       |
+| `lib/daw/effects/effect.ts`           | The effect contract, `defineEffect` and shared helpers                   |
+| `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
+| `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
+| `screens/app/AppScreen.tsx`           | Page layout                                                              |
+| `screens/app/views/TopPanel.tsx`      | Transport buttons and position display                                   |
+| `screens/app/views/SidebarPanel.tsx`  | Track headers                                                            |
+| `screens/app/views/TracksPanel.tsx`   | Loop strip, ruler, playhead, lanes, region drag and trim                 |
+| `screens/app/views/BottomPanel.tsx`   | Mixer strips                                                             |
+| `screens/app/views/EffectSlots.tsx`   | Audio FX slots in the mixer                                              |
+| `screens/app/views/EffectWindows.tsx` | Floating effect editor windows                                           |
+| `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
+| `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
+| `screens/app/views/TrackControls.tsx` | Shared mute, solo, volume and import controls                            |
+
+## Architecture
+
+**State and audio are separate.** React owns the song (`tracks`, selection, loop, open effect windows). `DawEngine` owns all audio objects. A `useEffect` passes `tracks` to `engine.syncTracks` on every change, so `syncTracks` must diff against what exists and stay safe to call repeatedly. Never hold Tone objects in React state.
+
+**Per-frame updates bypass React.** The playhead uses `usePlayhead` (`useSyncExternalStore`), so only the components showing it re-render. Level meters and the EQ spectrum read from the engine in a `requestAnimationFrame` loop and write straight to the DOM. Don't put per-frame values in the `useDaw` context.
+
+**Signal path:**
+
+```
+Region players -> track input (Gain) -> effects, in order -> Tone.Channel (fader, solo) -> master input
+Master input -> master effects -> Tone.Volume (fader) -> speakers
+```
+
+Each channel also feeds an analyser after the fader, which drives its meter. Bypassed effects are wired out of the chain.
+
+**The master is an ordinary `Track` with `isMaster: true`.** It is always the last item in `tracks`, so code that adds tracks must insert before it. It can't hold regions and has no Solo button.
+
+**Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs.
+
+### Adding an effect
+
+Create one file in `lib/daw/effects/`, then add it to `EFFECTS` in `registry.ts`. Nothing else is needed.
+
+```ts
+export const GainEffect = defineEffect({
+    type: "gain",
+    name: "Gain",
+    params: {
+        level: {
+            label: "Level",
+            min: -60,
+            max: 0,
+            default: -6,
+            format: formatDecibels,
+        },
+    },
+    createProcessor: (values) => {
+        const gain = new Tone.Gain(Tone.dbToGain(values.level));
+
+        return createSerialProcessor([gain], (next) =>
+            smoothTo(gain.gain, Tone.dbToGain(next.level))
+        );
+    },
+});
+```
+
+- Without an `Editor`, the window shows a grid of knobs. A custom `Editor` receives ready-made `knobs` to lay out, as in `EqualizerEffect.tsx`.
+- For live readouts, return extra methods from the processor and read them through the editor's `getProcessor` prop.
+- Use `mixParam` for a dry/wet knob, and `step` on a param to make its knob snap.
+- `update` receives all values whenever any one changes, so guard setters that are expensive (see below).
+
+## Product behaviour
+
+These were decided with the user. Keep them unless asked otherwise.
+
+- **Tempo and scale:** fixed at 120 BPM, 4/4, 48 px per second. The timeline is at least 32 bars, and always 8 bars past the last region.
+- **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
+- **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
+- **Pause** holds the playhead. **Stop** returns to the last place the playhead was set, or the loop start. **Reset** stops and goes to bar 1.
+- **Play with a loop** always starts at the loop start, including after Pause. Scrubbing the ruler during playback uses `resume` so it doesn't jump.
+- **Space** toggles play and pause. **Enter** goes to the start and keeps the current play state.
+- **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
+- **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
+- **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead.
+- **Selection:** single region and single track. Selecting a region also selects its track.
+- **Region waveforms** show the audio's real level, scaled by the track fader.
+- **Meters** show peak level after the fader.
+
+## Tone.js and Web Audio traps
+
+Each of these caused or would cause a real bug here.
+
+- `Tone.Channel` defaults to `channelCount: 1`, which collapses stereo to mono. Always pass `channelCount: 2`.
+- `Tone.Channel`'s `mute` stores its state in the volume param, so moving a fader would unmute it. Mute by ramping the volume to `-Infinity`.
+- Tone silences every `Channel` that isn't soloed, so the master must stay a plain `Tone.Volume`.
+- `rampTo` is exponential for decibels, which is invalid for negative values. Use `smoothTo` for effect params.
+- Transport position runs ahead of the audio by `lookAhead`, so the engine sets it to 0. As a result Transport events fire slightly late, so don't use `Transport.loop` or `sync()` for audio.
+- Use `player.stop(when)` when restarting, so the old audio runs right up to the new start and leaves no gap.
+- The engine calls `processor.output.disconnect()` when rewiring a chain. Taps such as analysers must hang off an earlier node, or they get cut.
+- `Tone.Analyser` and `Tone.Meter` with one channel read only the left channel. Sum through `Tone.Mono` or use two channels.
+- `Tone.Meter`'s smoothing depends on how often it is read, so meters use time-based decay in `getTrackLevel`.
+- `Tone.PitchShift` shifts down one semitone too far. `toTonePitch` compensates.
+- Web Audio compressors add automatic makeup gain, and `Tone.Limiter` has a 30 dB knee. `LimiterEffect` uses a hard-knee `Compressor` and cancels the makeup gain, so its threshold is a real ceiling.
+- `Tone.Reverb` rebuilds when `decay` or `preDelay` changes, so `ReverbEffect` waits for the knob to settle.
+- LFO setters such as `spread`, and curve setters such as `distortion`, have side effects. Only set them when the value changed.
+- `Tone.Chorus` and `Tone.Tremolo` need `.start()`.
+
+## Verifying changes
+
+Measure the audio rather than trusting the UI: drive the real app in a browser and feed it known test tones.
+
+- Log `AudioBufferSourceNode.prototype.start` to check what gets scheduled, when and at which offset.
+- Read levels from the meters: each `[data-slot=level-meter-fill]` exposes its level through its `clip-path`.
+- Pure tones through an Equalizer show exact frequencies on its spectrum.
+
+When testing from an automated browser pane:
+
+- A hidden pane pauses `requestAnimationFrame`, which freezes the playhead, meters and spectrum. Override it with a timer for the test.
+- Closed menus can linger because their exit animation never runs. Select from `[role=menu][data-open]`.
+- Automated drags may not pass modifier keys. Override `altKey` and `shiftKey` on `MouseEvent.prototype` to simulate them.
+- Analysers attached from outside the app stop receiving audio once the graph goes idle. Attach a new one for each playback.
+- Open effect windows sit above the timeline and can intercept clicks aimed at regions.
+- The console keeps old hot-reload errors, so collect errors with your own listener after reloading.
+
+## Conventions
+
+- Prettier: 4 spaces, double quotes, Tailwind classes sorted automatically.
+- Add UI primitives with `npx shadcn add <name>`, and use theme tokens such as `bg-muted` and `border-border` so dark mode keeps working (the `d` key toggles it).
+- Plain `useDaw` consumers don't need `"use client"`; `AppScreen.tsx` and `useDaw.tsx` already mark the client boundary.
+- Comments explain why, not what.
+
+## Not built yet
+
+Saving and loading projects (everything is lost on reload), undo, deleting tracks, track pan, tempo changes, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

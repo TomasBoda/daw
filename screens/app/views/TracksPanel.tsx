@@ -1,0 +1,616 @@
+import { usePlayhead, useDaw } from "@/hooks/useDaw";
+import {
+    findNearestFreeStart,
+    trimRegionEnd,
+    trimRegionStart,
+} from "@/lib/daw/regions";
+import {
+    MIN_LOOP_SECONDS,
+    PIXELS_PER_BAR,
+    PIXELS_PER_BEAT,
+    PIXELS_PER_SECOND,
+    SECONDS_PER_BAR,
+    snapToBeat,
+    volumeToGain,
+    type Loop,
+} from "@/lib/daw/timeline";
+import {
+    LOOP_COLOR,
+    type Region,
+    type RegionRange,
+    type Track,
+} from "@/lib/daw/tracks";
+import { cn } from "@/lib/utils";
+import {
+    ComponentProps,
+    PointerEvent,
+    ReactNode,
+    RefObject,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
+
+const FOLLOW_MARGIN = 48;
+/** Height of a track lane in pixels, matching its h-20 class. */
+const LANE_HEIGHT = 80;
+/** How far the pointer must travel before an Alt-drag creates a copy. */
+const COPY_DRAG_THRESHOLD = 4;
+/** How far the pointer must travel before a press counts as a drag. */
+const LOOP_DRAG_THRESHOLD = 4;
+
+const gridStyle = {
+    backgroundImage:
+        "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to right, color-mix(in oklch, var(--border) 40%, transparent) 1px, transparent 1px)",
+    backgroundSize: `${PIXELS_PER_BAR}px 100%, ${PIXELS_PER_BEAT}px 100%`,
+};
+
+const snap = (seconds: number, event: PointerEvent) =>
+    event.shiftKey ? seconds : snapToBeat(seconds);
+
+interface PlayheadProps {
+    children?: ReactNode;
+}
+
+const Playhead = ({ children }: PlayheadProps) => {
+    const position = usePlayhead();
+
+    return (
+        <div
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-white drop-shadow-[0_0_1px_rgb(0_0_0/0.8)]"
+            style={{
+                transform: `translateX(${position * PIXELS_PER_SECOND}px)`,
+            }}
+        >
+            {children}
+        </div>
+    );
+};
+
+interface PlayheadFollowerProps {
+    scrollRef: RefObject<HTMLDivElement | null>;
+}
+
+/** Scrolls the timeline whenever the playhead leaves the visible area. */
+const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
+    const position = usePlayhead();
+
+    useEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const x = position * PIXELS_PER_SECOND;
+        const visibleEnd = scroller.scrollLeft + scroller.clientWidth;
+
+        if (x < scroller.scrollLeft || x > visibleEnd - FOLLOW_MARGIN) {
+            scroller.scrollLeft = Math.max(x - FOLLOW_MARGIN, 0);
+        }
+    }, [position, scrollRef]);
+
+    return null;
+};
+
+const LoopBar = () => {
+    const { timelineBars, loop, setLoop } = useDaw();
+    const [draft, setDraft] = useState<Loop | null>(null);
+    const dragStart = useRef<{
+        x: number;
+        seconds: number;
+        grabbedLoop: Loop | null;
+    }>({ x: 0, seconds: 0, grabbedLoop: null });
+    const shownLoop = draft ?? loop;
+    const timelineSeconds = timelineBars * SECONDS_PER_BAR;
+
+    const clampToTimeline = (seconds: number) =>
+        Math.min(Math.max(seconds, 0), timelineSeconds);
+
+    const getPointerSeconds = (event: PointerEvent<HTMLDivElement>) => {
+        const { left } = event.currentTarget.getBoundingClientRect();
+
+        return (event.clientX - left) / PIXELS_PER_SECOND;
+    };
+
+    const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
+
+        const seconds = getPointerSeconds(event);
+
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragStart.current = {
+            x: event.clientX,
+            seconds,
+            grabbedLoop:
+                loop && seconds >= loop.start && seconds <= loop.end
+                    ? loop
+                    : null,
+        };
+    };
+
+    const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+        if (
+            !event.currentTarget.hasPointerCapture(event.pointerId) ||
+            (!draft &&
+                Math.abs(event.clientX - dragStart.current.x) <
+                    LOOP_DRAG_THRESHOLD)
+        ) {
+            return;
+        }
+
+        const { seconds, grabbedLoop } = dragStart.current;
+        const pointerSeconds = getPointerSeconds(event);
+
+        if (grabbedLoop) {
+            const length = grabbedLoop.end - grabbedLoop.start;
+            const start = Math.min(
+                Math.max(
+                    snap(grabbedLoop.start + pointerSeconds - seconds, event),
+                    0
+                ),
+                timelineSeconds - length
+            );
+
+            setDraft({ start, end: start + length });
+
+            return;
+        }
+
+        const from = clampToTimeline(snap(seconds, event));
+        const to = clampToTimeline(snap(pointerSeconds, event));
+
+        setDraft({ start: Math.min(from, to), end: Math.max(from, to) });
+    };
+
+    const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            return;
+        }
+
+        const hasChanged =
+            draft?.start !== loop?.start || draft?.end !== loop?.end;
+
+        if (!draft) {
+            // A press that never became a drag is a click on the loop.
+            if (dragStart.current.grabbedLoop) {
+                setLoop(null);
+            }
+        } else if (hasChanged && draft.end - draft.start >= MIN_LOOP_SECONDS) {
+            setLoop(draft);
+        }
+
+        setDraft(null);
+    };
+
+    return (
+        <div
+            title="Drag to create a loop. Drag a loop to move it, click it to remove it"
+            className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-background select-none"
+            style={gridStyle}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={() => setDraft(null)}
+        >
+            {shownLoop && (
+                <div
+                    data-slot="loop"
+                    className="absolute inset-y-px cursor-grab rounded-xs border border-black/25 active:cursor-grabbing"
+                    style={{
+                        backgroundColor: LOOP_COLOR,
+                        left: shownLoop.start * PIXELS_PER_SECOND,
+                        width:
+                            (shownLoop.end - shownLoop.start) *
+                            PIXELS_PER_SECOND,
+                    }}
+                />
+            )}
+        </div>
+    );
+};
+
+const TimelineRuler = () => {
+    const { timelineBars, seek, resume, pause, transportState } = useDaw();
+    const shouldResume = useRef(false);
+
+    const seekToPointer = (event: PointerEvent<HTMLDivElement>) => {
+        const { left } = event.currentTarget.getBoundingClientRect();
+
+        seek(snap((event.clientX - left) / PIXELS_PER_SECOND, event));
+    };
+
+    const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
+
+        event.currentTarget.setPointerCapture(event.pointerId);
+
+        // Stay silent during the scrub instead of restarting on every move.
+        shouldResume.current = transportState === "playing";
+        pause();
+        seekToPointer(event);
+    };
+
+    const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            seekToPointer(event);
+        }
+    };
+
+    const handlePointerEnd = () => {
+        if (shouldResume.current) {
+            shouldResume.current = false;
+            resume();
+        }
+    };
+
+    return (
+        <div
+            className="sticky top-3.5 z-20 h-8 shrink-0 cursor-pointer touch-none border-b bg-background select-none"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+        >
+            {Array.from({ length: timelineBars }, (_, bar) => (
+                <span
+                    key={bar}
+                    className="absolute bottom-1 border-l pl-1 font-mono text-[10px] text-muted-foreground"
+                    style={{ left: bar * PIXELS_PER_BAR }}
+                >
+                    {bar + 1}
+                </span>
+            ))}
+
+            <Playhead>
+                <div className="absolute top-0 left-1/2 size-0 -translate-x-1/2 border-x-[6px] border-t-8 border-x-transparent border-t-white" />
+            </Playhead>
+        </div>
+    );
+};
+
+interface RegionWaveformProps {
+    region: Region;
+    /** Fader position in dB. */
+    volume: number;
+}
+
+const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
+    const { getWaveform } = useDaw();
+    const waveform = getWaveform(region.audioId);
+    const visibleStart = region.audioOffset * PIXELS_PER_SECOND;
+    const visibleWidth = region.duration * PIXELS_PER_SECOND;
+
+    if (!waveform) {
+        return null;
+    }
+
+    return (
+        <div className="absolute inset-x-0 top-5 bottom-0.5 overflow-hidden">
+            <svg
+                aria-hidden
+                className="size-full fill-black/50"
+                viewBox={`${visibleStart} 0 ${visibleWidth} 2`}
+                preserveAspectRatio="none"
+                style={{ transform: `scaleY(${volumeToGain(volume)})` }}
+            >
+                <path d={waveform} />
+            </svg>
+        </div>
+    );
+};
+
+interface RegionBlockProps extends ComponentProps<"div"> {
+    region: Region;
+    /** The track whose colour and volume the block is drawn with. */
+    track: Track;
+    startTime: number;
+    laneOffset: number;
+}
+
+const RegionBlock = ({
+    region,
+    track,
+    startTime,
+    laneOffset,
+    className,
+    children,
+    ...props
+}: RegionBlockProps) => (
+    <div
+        className={cn(
+            "absolute inset-y-1 touch-none overflow-hidden rounded-sm border border-black/25 px-2 py-1 text-xs font-medium text-black/80 shadow-xs select-none",
+            className
+        )}
+        style={{
+            left: startTime * PIXELS_PER_SECOND,
+            width: region.duration * PIXELS_PER_SECOND,
+            transform: `translateY(${laneOffset}px)`,
+            backgroundColor: track.color,
+        }}
+        {...props}
+    >
+        {region.name}
+        <RegionWaveform region={region} volume={track.volume} />
+        {children}
+    </div>
+);
+
+type TrimEdge = "start" | "end";
+
+interface TrimHandleProps {
+    edge: TrimEdge;
+}
+
+const TrimHandle = ({ edge }: TrimHandleProps) => (
+    <div
+        data-trim-edge={edge}
+        className={cn(
+            "absolute inset-y-0 w-[min(8px,25%)] cursor-ew-resize hover:bg-black/25",
+            edge === "start" ? "left-0" : "right-0"
+        )}
+    />
+);
+
+interface RegionClipProps {
+    track: Track;
+    region: Region;
+}
+
+interface RegionDrag {
+    trackId: string;
+    startTime: number;
+    isCopy: boolean;
+}
+
+interface RegionTrim {
+    edge: TrimEdge;
+    range: RegionRange;
+}
+
+const RegionClip = ({ track, region }: RegionClipProps) => {
+    const {
+        tracks,
+        timelineBars,
+        selectedRegionId,
+        moveRegion,
+        copyRegion,
+        trimRegion,
+        selectRegion,
+    } = useDaw();
+    const [drag, setDrag] = useState<RegionDrag | null>(null);
+    const [trim, setTrim] = useState<RegionTrim | null>(null);
+    const dragOrigin = useRef({ x: 0, y: 0 });
+    const shownRegion = trim ? { ...region, ...trim.range } : region;
+    const startTime = drag?.startTime ?? shownRegion.startTime;
+    const trackIndex = tracks.indexOf(track);
+    const dragTrack = tracks.find(({ id }) => id === drag?.trackId) ?? track;
+    const laneOffset = (tracks.indexOf(dragTrack) - trackIndex) * LANE_HEIGHT;
+    const isCopying = drag?.isCopy === true;
+    const hasLeftOrigin =
+        drag !== null &&
+        (drag.trackId !== track.id || drag.startTime !== region.startTime);
+
+    const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+        // Otherwise the lane underneath would clear the selection.
+        event.stopPropagation();
+
+        if (event.button !== 0) {
+            return;
+        }
+
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragOrigin.current = { x: event.clientX, y: event.clientY };
+        selectRegion(track.id, region.id);
+
+        const edge = (event.target as HTMLElement).dataset.trimEdge as
+            TrimEdge | undefined;
+
+        if (edge && !event.altKey) {
+            const { startTime, audioOffset, duration } = region;
+
+            setTrim({ edge, range: { startTime, audioOffset, duration } });
+
+            return;
+        }
+
+        setDrag({
+            trackId: track.id,
+            startTime: region.startTime,
+            isCopy: event.altKey,
+        });
+    };
+
+    const handleTrimMove = (
+        event: PointerEvent<HTMLDivElement>,
+        edge: TrimEdge
+    ) => {
+        const deltaSeconds =
+            (event.clientX - dragOrigin.current.x) / PIXELS_PER_SECOND;
+        const others = track.regions.filter(({ id }) => id !== region.id);
+        const range =
+            edge === "start"
+                ? trimRegionStart(
+                      region,
+                      others,
+                      snap(region.startTime + deltaSeconds, event)
+                  )
+                : trimRegionEnd(
+                      region,
+                      others,
+                      snap(
+                          region.startTime + region.duration + deltaSeconds,
+                          event
+                      )
+                  );
+
+        setTrim({ edge, range });
+    };
+
+    const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+        if (trim) {
+            handleTrimMove(event, trim.edge);
+
+            return;
+        }
+
+        if (!drag) {
+            return;
+        }
+
+        const deltaX = event.clientX - dragOrigin.current.x;
+        const deltaY = event.clientY - dragOrigin.current.y;
+
+        // The original occupies its own spot, so even a tiny movement would
+        // place the copy next to it. An Alt-click must not create anything.
+        if (
+            drag.isCopy &&
+            !hasLeftOrigin &&
+            Math.hypot(deltaX, deltaY) < COPY_DRAG_THRESHOLD
+        ) {
+            return;
+        }
+
+        const deltaSeconds = deltaX / PIXELS_PER_SECOND;
+        const deltaLanes = Math.round(deltaY / LANE_HEIGHT);
+        // The master is always last and can't hold regions.
+        const targetTrack =
+            tracks[
+                Math.min(
+                    Math.max(trackIndex + deltaLanes, 0),
+                    tracks.length - 2
+                )
+            ];
+        const nearestStart = findNearestFreeStart(
+            drag.isCopy
+                ? targetTrack.regions
+                : targetTrack.regions.filter(({ id }) => id !== region.id),
+            snap(region.startTime + deltaSeconds, event),
+            region.duration,
+            timelineBars * SECONDS_PER_BAR
+        );
+
+        if (nearestStart !== null) {
+            setDrag({
+                trackId: targetTrack.id,
+                startTime: nearestStart,
+                isCopy: drag.isCopy,
+            });
+        }
+    };
+
+    const handlePointerUp = () => {
+        if (trim) {
+            trimRegion(track.id, region.id, trim.range);
+        } else if (drag && hasLeftOrigin) {
+            if (drag.isCopy) {
+                copyRegion(region, drag.trackId, drag.startTime);
+            } else {
+                moveRegion(region.id, drag.trackId, drag.startTime);
+            }
+        }
+
+        setDrag(null);
+        setTrim(null);
+    };
+
+    const handlePointerCancel = () => {
+        setDrag(null);
+        setTrim(null);
+    };
+
+    const getCursorClass = () => {
+        if (trim) {
+            return "cursor-ew-resize";
+        }
+
+        return isCopying ? "cursor-copy" : "cursor-grab active:cursor-grabbing";
+    };
+
+    return (
+        <>
+            <RegionBlock
+                region={shownRegion}
+                track={isCopying ? track : dragTrack}
+                startTime={isCopying ? region.startTime : startTime}
+                laneOffset={isCopying ? 0 : laneOffset}
+                className={cn(
+                    getCursorClass(),
+                    region.id === selectedRegionId &&
+                        "z-1 ring-2 ring-foreground"
+                )}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
+            >
+                <TrimHandle edge="start" />
+                <TrimHandle edge="end" />
+            </RegionBlock>
+
+            {isCopying && hasLeftOrigin && (
+                <RegionBlock
+                    region={region}
+                    track={dragTrack}
+                    startTime={startTime}
+                    laneOffset={laneOffset}
+                    className="pointer-events-none z-1 ring-2 ring-foreground"
+                />
+            )}
+        </>
+    );
+};
+
+interface TracksPanelProps {
+    scrollRef: RefObject<HTMLDivElement | null>;
+    onScroll: () => void;
+}
+
+export const TracksPanel = ({ scrollRef, onScroll }: TracksPanelProps) => {
+    const { tracks, timelineBars, selectedTrackId, selectRegion } = useDaw();
+
+    return (
+        <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="relative min-w-0 flex-1 overflow-auto"
+        >
+            <div
+                className="flex min-h-full flex-col"
+                style={{ width: timelineBars * PIXELS_PER_BAR }}
+            >
+                <LoopBar />
+                <TimelineRuler />
+
+                <div className="relative flex-1" style={gridStyle}>
+                    {tracks.map((track) => (
+                        <div
+                            key={track.id}
+                            className={cn(
+                                "relative h-20 border-b",
+                                track.id === selectedTrackId && "bg-primary/5"
+                            )}
+                            onPointerDown={() => selectRegion(track.id, null)}
+                        >
+                            {track.regions.map((region) => (
+                                <RegionClip
+                                    key={region.id}
+                                    track={track}
+                                    region={region}
+                                />
+                            ))}
+                        </div>
+                    ))}
+
+                    <Playhead />
+                </div>
+            </div>
+
+            <PlayheadFollower scrollRef={scrollRef} />
+        </div>
+    );
+};
