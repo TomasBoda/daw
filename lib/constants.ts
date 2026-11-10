@@ -45,16 +45,17 @@ export const DEFAULT_MASTER_VOLUME_DB = 0;
 /**
  * Nocturne's track palette: one lightness and similar chroma, so no track
  * shouts over another on the dark canvas, in an order where neighbours differ.
+ * New tracks take them in turn, and the track menu offers them all by name.
  */
 export const TRACK_COLORS = [
-    "oklch(0.76 0.13 75)",
-    "oklch(0.74 0.11 210)",
-    "oklch(0.74 0.14 150)",
-    "oklch(0.7 0.14 300)",
-    "oklch(0.7 0.15 25)",
-    "oklch(0.7 0.12 255)",
-    "oklch(0.76 0.12 180)",
-    "oklch(0.72 0.14 345)",
+    { name: "Amber", value: "oklch(0.76 0.13 75)" },
+    { name: "Sky", value: "oklch(0.74 0.11 210)" },
+    { name: "Green", value: "oklch(0.74 0.14 150)" },
+    { name: "Purple", value: "oklch(0.7 0.14 300)" },
+    { name: "Red", value: "oklch(0.7 0.15 25)" },
+    { name: "Blue", value: "oklch(0.7 0.12 255)" },
+    { name: "Teal", value: "oklch(0.76 0.12 180)" },
+    { name: "Pink", value: "oklch(0.72 0.14 345)" },
 ];
 
 export const MASTER_TRACK_COLOR = "oklch(0.7 0.02 275)";

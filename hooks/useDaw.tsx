@@ -154,6 +154,7 @@ type DawContextType = {
     selectTrack: (trackId: string) => void;
     selectRegion: (trackId: string, regionId: string | null) => void;
     setTrackVolume: (id: string, volume: number) => void;
+    setTrackColor: (id: string, color: string) => void;
     /** Out-of-range values move to the nearest side. */
     setTrackPan: (id: string, pan: number) => void;
     toggleTrackMute: (id: string) => void;
@@ -1223,6 +1224,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             selectRegion: (trackId, regionId) =>
                 setSelection({ trackId, regionId }),
             setTrackVolume: (id, volume) => updateTrack(id, () => ({ volume })),
+            setTrackColor: (id, color) => updateTrack(id, () => ({ color })),
             setTrackPan: (id, pan) =>
                 updateTrack(id, () => ({ pan: clampPan(pan) })),
             toggleTrackMute: (id) =>

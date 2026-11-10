@@ -60,7 +60,7 @@ export const createId = (prefix: string) => `${prefix}-${nextId++}`;
 const createTrack = (id: string, name: string, index: number): Track => ({
     id,
     name,
-    color: TRACK_COLORS[index % TRACK_COLORS.length],
+    color: TRACK_COLORS[index % TRACK_COLORS.length].value,
     regions: [],
     effects: [],
     volume: DEFAULT_TRACK_VOLUME_DB,

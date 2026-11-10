@@ -3,16 +3,70 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
-import { CopyPlus, Ellipsis, LoaderCircle, Trash2, Upload } from "lucide-react";
+import { TRACK_COLORS } from "@/lib/constants";
+import {
+    CopyPlus,
+    Ellipsis,
+    LoaderCircle,
+    Palette,
+    Trash2,
+    Upload,
+} from "lucide-react";
 import { ChangeEvent, useRef } from "react";
 import type { TrackControlProps } from "./types";
 
-/** The track's ⋯ menu: importing audio, duplicating and deleting. */
+/**
+ * Opens on hover beside the menu, listing the palette new tracks take their
+ * colours from. A colour from elsewhere, as an opened project can have, leaves
+ * nothing checked.
+ */
+const TrackColorMenu = ({ track }: TrackControlProps) => {
+    const { setTrackColor } = useDaw();
+
+    return (
+        <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+                <Palette />
+                Track Color
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-36">
+                <DropdownMenuRadioGroup
+                    value={track.color}
+                    onValueChange={(color) =>
+                        setTrackColor(track.id, color as string)
+                    }
+                >
+                    {TRACK_COLORS.map(({ name, value }) => (
+                        <DropdownMenuRadioItem
+                            key={value}
+                            value={value}
+                            closeOnClick
+                        >
+                            <span
+                                aria-hidden
+                                className="size-3 shrink-0 rounded-full shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] ring-1 ring-black/40"
+                                style={{ backgroundColor: value }}
+                            />
+                            {name}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+        </DropdownMenuSub>
+    );
+};
+
+/** The track's ⋯ menu: importing audio, duplicating, colour and deleting. */
 export const TrackMenu = ({ track }: TrackControlProps) => {
     const { importAudio, duplicateTrack, requestTrackRemoval } = useDaw();
     // Outside the menu, so it still exists after the menu closes.
@@ -71,6 +125,7 @@ export const TrackMenu = ({ track }: TrackControlProps) => {
                         <CopyPlus />
                         Duplicate Track
                     </DropdownMenuItem>
+                    <TrackColorMenu track={track} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         onClick={() => requestTrackRemoval(track.id)}
