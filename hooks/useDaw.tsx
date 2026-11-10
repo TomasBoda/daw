@@ -232,6 +232,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             savedSong.loop !== loop ||
             savedSong.bpm !== bpm);
 
+    /** Opens a panel, or hides it when it's already the one showing. */
+    const toggleBottomPanel = useCallback(
+        (panel: BottomPanel) =>
+            setBottomPanel((current) => (current === panel ? null : panel)),
+        []
+    );
+
     const transportState = useSyncExternalStore(
         engine.subscribeTransportState,
         engine.getTransportState,
@@ -578,7 +585,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             });
             setProjectName(getPickedProjectName(picked));
             projectHandle.current = picked.handle;
-            setSelection({ trackId: null, regionId: null });
+            // The first track starts selected, so its keys and panels work.
+            setSelection({
+                trackId:
+                    project.tracks.find(({ isMaster }) => !isMaster)?.id ??
+                    null,
+                regionId: null,
+            });
             setOpenEffectIds([]);
             // Its audio belongs to the project that was just closed.
             setCopiedRegion(null);
@@ -753,6 +766,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     if (status === "ready") {
                         setBounceDialogOpen(true);
                     }
+                } else if (key === "m") {
+                    // Also stops the browser from minimising the window.
+                    event.preventDefault();
+                    toggleBottomPanel("mixer");
+                } else if (key === "e") {
+                    event.preventDefault();
+                    toggleBottomPanel("effects");
                 }
             } else if (key === "backspace" || key === "delete") {
                 if (deleteSelection()) {
@@ -798,6 +818,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         requestTrackRemoval,
         isBounceDialogOpen,
         pendingRemovalId,
+        toggleBottomPanel,
         copySelectedRegion,
         pasteAtPlayhead,
         deleteSelection,
@@ -808,9 +829,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         // The panel already shows these, so a new window would only cover it.
         const isShownInEffectsPanel = (trackId: string) =>
             isEffectsPanelOpen && selection.trackId === trackId;
-
-        const toggleBottomPanel = (panel: BottomPanel) =>
-            setBottomPanel((current) => (current === panel ? null : panel));
 
         return {
             tracks,
@@ -1111,6 +1129,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     }, [
         engine,
         tracks,
+        toggleBottomPanel,
         timelineBars,
         timelineSeconds,
         bpm,

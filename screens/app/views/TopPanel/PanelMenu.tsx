@@ -13,7 +13,9 @@ const MixerPanelButton = () => {
             className="size-7"
             aria-label="Mixer"
             aria-pressed={daw.isMixerOpen}
-            title={daw.isMixerOpen ? "Hide the mixer" : "Show the mixer"}
+            title={
+                daw.isMixerOpen ? "Hide the mixer (⌘M)" : "Show the mixer (⌘M)"
+            }
             onClick={daw.toggleMixer}
         >
             <SlidersVertical />
@@ -33,8 +35,8 @@ const EffectsPanelButton = () => {
             aria-pressed={daw.isEffectsPanelOpen}
             title={
                 daw.isEffectsPanelOpen
-                    ? "Hide the selected track's effects"
-                    : "Show the selected track's effects"
+                    ? "Hide the selected track's effects (⌘E)"
+                    : "Show the selected track's effects (⌘E)"
             }
             onClick={daw.toggleEffectsPanel}
         >

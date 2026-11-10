@@ -2,6 +2,7 @@ import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
     DropdownMenuContent,
+    DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
@@ -19,6 +20,7 @@ const MixerPanelButton = () => {
         >
             <SlidersVertical />
             Mixer Panel
+            <DropdownMenuShortcut>⌘M</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
     );
 };
@@ -34,6 +36,7 @@ const EffectsPanelButton = () => {
         >
             <Blocks />
             Effects Panel
+            <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
     );
 };
