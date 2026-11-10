@@ -20,6 +20,7 @@ import {
     type Track,
 } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
+import { SIDEBAR_WIDTH } from "./SidebarPanel";
 import {
     ComponentProps,
     PointerEvent,
@@ -85,8 +86,11 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
             return;
         }
 
+        // The sidebar covers the left of the shared scroller, so the timeline
+        // shows from `scrollLeft` onwards in its own coordinates.
         const x = position * PIXELS_PER_SECOND;
-        const visibleEnd = scroller.scrollLeft + scroller.clientWidth;
+        const visibleEnd =
+            scroller.scrollLeft + scroller.clientWidth - SIDEBAR_WIDTH;
 
         if (x < scroller.scrollLeft || x > visibleEnd - FOLLOW_MARGIN) {
             scroller.scrollLeft = Math.max(x - FOLLOW_MARGIN, 0);
@@ -573,22 +577,19 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
 };
 
 interface TracksPanelProps {
+    /** The scroll container shared with the sidebar. */
     scrollRef: RefObject<HTMLDivElement | null>;
-    onScroll: () => void;
 }
 
-export const TracksPanel = ({ scrollRef, onScroll }: TracksPanelProps) => {
+/** Its loop strip and ruler stick to the top of the shared scroll container. */
+export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
     const { tracks, timelineSeconds, bpm, selectedTrackId, selectRegion } =
         useDaw();
 
     return (
-        <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            className="relative min-w-0 flex-1 overflow-auto"
-        >
+        <>
             <div
-                className="flex min-h-full flex-col"
+                className="flex shrink-0 flex-col"
                 style={{ width: timelineSeconds * PIXELS_PER_SECOND }}
             >
                 <LoopBar />
@@ -619,6 +620,6 @@ export const TracksPanel = ({ scrollRef, onScroll }: TracksPanelProps) => {
             </div>
 
             <PlayheadFollower scrollRef={scrollRef} />
-        </div>
+        </>
     );
 };

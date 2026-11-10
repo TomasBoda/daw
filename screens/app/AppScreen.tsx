@@ -11,37 +11,26 @@ import { TracksPanel } from "./views/TracksPanel";
 
 export const AppScreen = () => {
     const { isMixerOpen, isEffectsPanelOpen } = useDaw();
-    const sidebarScrollRef = useRef<HTMLDivElement>(null);
     const tracksScrollRef = useRef<HTMLDivElement>(null);
-
-    const handleSidebarScroll = () => {
-        if (sidebarScrollRef.current && tracksScrollRef.current) {
-            tracksScrollRef.current.scrollTop =
-                sidebarScrollRef.current.scrollTop;
-        }
-    };
-
-    const handleTracksScroll = () => {
-        if (sidebarScrollRef.current && tracksScrollRef.current) {
-            sidebarScrollRef.current.scrollTop =
-                tracksScrollRef.current.scrollTop;
-        }
-    };
 
     return (
         <div className="h-screen w-screen overflow-hidden bg-background">
             <div className="flex h-full w-full flex-col">
                 <TopPanel />
 
-                <div className="flex min-h-32 w-full flex-1 flex-row">
-                    <SidebarPanel
-                        scrollRef={sidebarScrollRef}
-                        onScroll={handleSidebarScroll}
-                    />
-                    <TracksPanel
-                        scrollRef={tracksScrollRef}
-                        onScroll={handleTracksScroll}
-                    />
+                {/*
+                 * One scroll container for the track headers and the timeline,
+                 * so they can't drift apart while scrolling. The headers stick
+                 * to its left edge and the ruler to its top.
+                 */}
+                <div
+                    ref={tracksScrollRef}
+                    className="min-h-32 w-full flex-1 overflow-auto"
+                >
+                    <div className="flex min-h-full w-max min-w-full">
+                        <SidebarPanel scrollRef={tracksScrollRef} />
+                        <TracksPanel scrollRef={tracksScrollRef} />
+                    </div>
                 </div>
 
                 {isMixerOpen && <BottomPanel />}

@@ -68,6 +68,8 @@ Master input -> master effects -> Tone.Volume (fader) -> speakers
 
 Each channel also feeds an analyser after the fader, which drives its meter. Bypassed effects are wired out of the chain. The metronome connects straight to the speakers, so the master's fader and effects don't apply to it and solo can't silence it.
 
+**The track headers and the timeline share one scroll container** (in `AppScreen.tsx`), so they never drift apart while scrolling. The sidebar sticks to its left edge and the loop strip, ruler and "Tracks" header stick to its top, so anything sticky needs an opaque background. The sidebar covers the scroller's first `SIDEBAR_WIDTH` pixels, which code that scrolls the timeline, such as `PlayheadFollower`, has to subtract.
+
 **The master is an ordinary `Track` with `isMaster: true`.** It is always the last item in `tracks`, so code that adds tracks must insert before it. It can't hold regions and has no Solo button.
 
 **Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs. The metronome queues its clicks the same way.
