@@ -4,6 +4,7 @@ import {
     DEFAULT_BPM,
     DEFAULT_PROJECT_NAME,
     NORMALIZE_PEAK_DB,
+    STARTUP_PROJECT_URL,
 } from "@/lib/constants";
 import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
 import type { EffectProcessor } from "@/lib/daw/effects/effect";
@@ -15,10 +16,12 @@ import {
     type Song,
 } from "@/lib/daw/project";
 import {
+    fetchProjectFile,
     getPickedProjectName,
     pickProjectFile,
     writeAudioFile,
     writeProjectFile,
+    type PickedProjectFile,
 } from "@/lib/daw/projectFiles";
 import { encodeMp3, encodeWav } from "@/lib/daw/audioEncoding";
 import {
@@ -36,8 +39,7 @@ import {
     type Loop,
 } from "@/lib/daw/timeline";
 import {
-    BAKED_IN_LOOPS,
-    BAKED_IN_TRACKS,
+    INITIAL_TRACKS,
     createEmptyTrack,
     createId,
     type EffectInstance,
@@ -192,7 +194,7 @@ const isTextEntry = (target: EventTarget | null) =>
 
 export const DawProvider = ({ children }: DawProviderProps) => {
     const [engine] = useState(() => new DawEngine());
-    const [tracks, setTracks] = useState(BAKED_IN_TRACKS);
+    const [tracks, setTracks] = useState(INITIAL_TRACKS);
     const [status, setStatus] = useState<DawStatus>("loading");
     const [notice, setNotice] = useState<string | null>(null);
     const [selection, setSelection] = useState<Selection>({
@@ -223,11 +225,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         tracks.find(({ id }) => id === pendingRemovalId) ?? null;
     const timelineBars = getTimelineBars(tracks, bpm, loop);
     const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
-
-    // The baked-in song only exists once its audio has loaded.
-    if (status === "ready" && !savedSong) {
-        setSavedSong({ tracks, loop, bpm });
-    }
 
     const hasUnsavedChanges =
         savedSong !== null &&
@@ -564,6 +561,38 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [engine, tracks, loop, status, projectName]
     );
 
+    /** Replaces the whole song with a project, once its audio has decoded. */
+    const loadProject = useCallback(
+        async (picked: PickedProjectFile, signal?: AbortSignal) => {
+            const project = await readProjectArchive(picked.file);
+
+            await engine.replaceAudio(project.audioFiles, signal);
+
+            setTracks(project.tracks);
+            setLoop(project.loop);
+            setBpm(project.bpm);
+            setSavedSong({
+                tracks: project.tracks,
+                loop: project.loop,
+                bpm: project.bpm,
+            });
+            setProjectName(getPickedProjectName(picked));
+            projectHandle.current = picked.handle;
+            setSelection({ trackId: null, regionId: null });
+            setOpenEffectIds([]);
+            // Its audio belongs to the project that was just closed.
+            setCopiedRegion(null);
+            setStatus("ready");
+
+            if (project.skippedEffects.length > 0) {
+                setNotice(
+                    `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
+                );
+            }
+        },
+        [engine]
+    );
+
     const openProject = useCallback(async () => {
         if (isProjectTaskRunning.current || status !== "ready") {
             return;
@@ -595,31 +624,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setStatus("loading");
             setNotice(null);
 
-            const project = await readProjectArchive(picked.file);
-
-            await engine.replaceAudio(project.audioFiles);
-
-            setTracks(project.tracks);
-            setLoop(project.loop);
-            setBpm(project.bpm);
-            setSavedSong({
-                tracks: project.tracks,
-                loop: project.loop,
-                bpm: project.bpm,
-            });
-            setProjectName(getPickedProjectName(picked));
-            projectHandle.current = picked.handle;
-            setSelection({ trackId: null, regionId: null });
-            setOpenEffectIds([]);
-            // Its audio belongs to the project that was just closed.
-            setCopiedRegion(null);
-            setStatus("ready");
-
-            if (project.skippedEffects.length > 0) {
-                setNotice(
-                    `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
-                );
-            }
+            await loadProject(picked);
         } catch (error) {
             console.warn("Failed to open project", error);
             setNotice(
@@ -634,55 +639,25 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         } finally {
             isProjectTaskRunning.current = false;
         }
-    }, [engine, status, hasUnsavedChanges, projectName]);
+    }, [status, hasUnsavedChanges, projectName, loadProject]);
 
     useEffect(() => {
-        let isCancelled = false;
+        const controller = new AbortController();
 
-        engine
-            .load(BAKED_IN_LOOPS)
-            .then((durations) => {
-                if (isCancelled) {
-                    return;
-                }
-
-                setTracks((current) =>
-                    current.map((track) => {
-                        const loop = BAKED_IN_LOOPS.find(
-                            ({ trackId }) => trackId === track.id
-                        );
-
-                        if (!loop) {
-                            return track;
-                        }
-
-                        const region: Region = {
-                            id: loop.audioId,
-                            audioId: loop.audioId,
-                            name: loop.name,
-                            startTime: 0,
-                            audioOffset: 0,
-                            duration: durations[loop.audioId],
-                            audioDuration: durations[loop.audioId],
-                        };
-
-                        return { ...track, regions: [region] };
-                    })
-                );
-                setStatus("ready");
-            })
+        fetchProjectFile(STARTUP_PROJECT_URL, controller.signal)
+            .then((picked) => loadProject(picked, controller.signal))
             .catch((error: unknown) => {
-                if (!isCancelled) {
-                    console.error("Failed to load audio", error);
+                if (!controller.signal.aborted) {
+                    console.error("Failed to load the startup project", error);
                     setStatus("error");
                 }
             });
 
         return () => {
-            isCancelled = true;
+            controller.abort();
             engine.unload();
         };
-    }, [engine]);
+    }, [engine, loadProject]);
 
     useEffect(() => {
         engine.syncTracks(tracks, timelineSeconds);

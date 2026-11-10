@@ -15,11 +15,6 @@ import { createWaveform } from "./waveform";
 
 export type TransportState = "stopped" | "playing" | "paused";
 
-interface AudioSource {
-    audioId: string;
-    url: string;
-}
-
 interface DecodedAudio {
     file: File;
     buffer: AudioBuffer;
@@ -102,35 +97,6 @@ export class DawEngine {
     private transportStateListeners = new Set<Listener>();
 
     /** Fetches audio from URLs and resolves with each source's duration. */
-    async load(sources: AudioSource[]): Promise<Record<string, number>> {
-        // Everything is scheduled by hand, so Tone's scheduling lookahead would
-        // only make the transport report a position ahead of what is audible.
-        Tone.getContext().lookAhead = 0;
-
-        const loaded = await Promise.all(
-            sources.map(async ({ audioId, url }) => {
-                const response = await fetch(url);
-
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch ${url}`);
-                }
-
-                const audio = await this.decode(
-                    new File(
-                        [await response.blob()],
-                        url.split("/").pop() as string
-                    )
-                );
-
-                this.storeAudio(audioId, audio);
-
-                return [audioId, audio.buffer.duration] as const;
-            })
-        );
-
-        return Object.fromEntries(loaded);
-    }
-
     /** Decodes a local file and resolves with its duration. */
     async importAudio(audioId: string, file: File): Promise<number> {
         const audio = await this.decode(file);
@@ -142,9 +108,14 @@ export class DawEngine {
 
     /**
      * Clears the whole song and keeps only these files. Decoding comes first,
-     * so a damaged file leaves the current song playing untouched.
+     * so a damaged file leaves the current song playing untouched. Once
+     * `signal` aborts, it throws instead of replacing anything.
      */
-    async replaceAudio(files: Map<string, File>) {
+    async replaceAudio(files: Map<string, File>, signal?: AbortSignal) {
+        // Everything is scheduled by hand, so Tone's scheduling lookahead would
+        // only make the transport report a position ahead of what is audible.
+        Tone.getContext().lookAhead = 0;
+
         const decoded = await Promise.all(
             [...files].map(
                 async ([audioId, file]) =>
@@ -152,6 +123,8 @@ export class DawEngine {
             )
         );
 
+        // A song that loaded meanwhile must not lose its audio to this one.
+        signal?.throwIfAborted();
         this.unload();
         decoded.forEach(([audioId, audio]) => {
             this.storeAudio(audioId, audio);

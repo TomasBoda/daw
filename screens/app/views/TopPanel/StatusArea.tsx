@@ -3,7 +3,7 @@ import { CircleAlert, LoaderCircle } from "lucide-react";
 
 const statusMessages = {
     loading: "Loading audio…",
-    error: "Couldn't load the loops",
+    error: "Couldn't load the project",
     ready: null,
 };
 

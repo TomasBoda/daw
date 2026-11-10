@@ -71,26 +71,14 @@ const createTrack = (id: string, name: string, index: number): Track => ({
     isMaster: false,
 });
 
-/** The master is always the last track in the list. */
-export const BAKED_IN_TRACKS: Track[] = [
-    createTrack("beat", "Track 1", 0),
-    createTrack("bass", "Track 2", 1),
+/** Until the startup project has loaded, the song is just the master. */
+export const INITIAL_TRACKS: Track[] = [
     {
         ...createTrack(MASTER_TRACK_ID, "Master", 0),
         color: MASTER_TRACK_COLOR,
         volume: DEFAULT_MASTER_VOLUME_DB,
         isMaster: true,
     },
-];
-
-export const BAKED_IN_LOOPS = [
-    {
-        trackId: "beat",
-        audioId: "beat",
-        name: "Beat",
-        url: "/loops/beat.wav",
-    },
-    { trackId: "bass", audioId: "bass", name: "Bass", url: "/loops/bass.wav" },
 ];
 
 /**

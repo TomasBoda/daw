@@ -1,5 +1,5 @@
-import type { AudioFormat } from "./audioEncoding";
 import { PROJECT_EXTENSION } from "../constants";
+import type { AudioFormat } from "./audioEncoding";
 
 interface PickerType {
     description: string;
@@ -49,6 +49,31 @@ const getProjectName = (fileName: string) =>
 
 export const getPickedProjectName = ({ file }: PickedProjectFile) =>
     getProjectName(file.name);
+
+/**
+ * Fetches a project served with the app. It has no file handle, so saving it
+ * asks where to save, the way a first save does.
+ */
+export const fetchProjectFile = async (
+    url: string,
+    signal?: AbortSignal
+): Promise<PickedProjectFile> => {
+    // Kept out of the HTTP cache: a load cut short, as React's double mount
+    // does in development, leaves a partial entry that Chrome then fails to
+    // resume with a range request (206, net::ERR_FAILED).
+    const response = await fetch(encodeURI(url), {
+        signal,
+        cache: "no-store",
+    });
+
+    if (!response.ok) {
+        throw new Error(`Failed to fetch ${url}`);
+    }
+
+    const fileName = url.split("/").pop() as string;
+
+    return { file: new File([await response.blob()], fileName), handle: null };
+};
 
 /** Resolves with null when the user dismisses the browser's file picker. */
 const orCancelled = async <T>(picker: Promise<T>) => {

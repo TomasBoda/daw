@@ -83,6 +83,8 @@ export const QUEUE_AHEAD_SECONDS = 0.15;
 // Projects and bouncing
 
 export const PROJECT_EXTENSION = ".daw";
+/** The project the app opens with, served from `public`. */
+export const STARTUP_PROJECT_URL = "/projects/HIP HOP _ MIX.daw";
 export const DEFAULT_PROJECT_NAME = "Untitled";
 
 export const BOUNCE_SAMPLE_RATES = [44100, 48000, 96000];

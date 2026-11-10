@@ -33,7 +33,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `hooks/useTrackDrag.ts`                       | Track reordering on top of it, shared by the sidebar and the mixer       |
 | `lib/constants.ts`                            | Every constant shared across files: limits, defaults, palette, sizes     |
 | `lib/daw/DawEngine.ts`                        | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
-| `lib/daw/tracks.ts`                           | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
+| `lib/daw/tracks.ts`                           | `Track`, `Region`, `EffectInstance` types and the initial master track   |
 | `lib/daw/regions.ts`                          | No-overlap placement and trimming rules                                  |
 | `lib/daw/timeline.ts`                         | Tempo, pixel scale, snapping and timeline length                         |
 | `lib/daw/mixer.ts`                            | Fader dB to gain, and pan clamping                                       |
@@ -92,7 +92,7 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click, but never moves or reschedules audio. Anything measured in beats or bars has to take `bpm` as an input.
 
-**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them.
+**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and the startup project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
 
 ### Adding an effect
 
@@ -160,6 +160,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Meters** show peak level after the fader.
 - **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead.
 - **Bouncing:** File → Bounce… or Cmd+B opens a dialog: range (whole song or the loop), WAV (16-bit, 24-bit or 32-bit float) or MP3 (128 to 320 kbps), sample rate (44.1, 48 or 96 kHz; MP3 stops at 48), effect tails (up to 20 s, trailing silence trimmed) and normalising to −1 dB. It shows the file name, length and estimated size, and keeps its settings until reload. It renders the mix as heard, faster than real time, without stopping playback, and always asks where to save. Regions are cut at a loop's edges, and peaks over 0 dBFS clip except in 32-bit float.
+- **Startup:** the app opens `public/projects/HIP HOP _ MIX.daw` (`STARTUP_PROJECT_URL`) like any other project, with its name and no unsaved changes. Until it loads the song is just the master, and if it fails the status shows an error. It has no file handle, so the first Cmd+S asks where to save.
 - **Opening** asks before discarding unsaved changes, starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
 
 ## Tone.js and Web Audio traps
