@@ -1,11 +1,8 @@
+import { MIN_REGION_DURATION } from "../constants";
 import type { Region, RegionRange } from "./tracks";
 
 /** Lets regions sit flush against each other despite rounding errors. */
 const EPSILON = 1e-6;
-/** Fades each region's edges, so a cut mid-waveform doesn't click. */
-export const REGION_FADE_SECONDS = 0.005;
-/** Keeps a trimmed region wide enough to grab. */
-const MIN_REGION_DURATION = 0.25;
 
 /**
  * Cuts a region in two at `time`, each half keeping its audio where it was.

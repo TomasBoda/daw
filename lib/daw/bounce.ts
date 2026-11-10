@@ -1,24 +1,21 @@
 import * as Tone from "tone";
+import {
+    MAX_TAIL_SECONDS,
+    MIN_VOLUME_DB,
+    MP3_BITRATES,
+    REGION_FADE_SECONDS,
+    WAV_BIT_DEPTHS,
+} from "../constants";
 import type { AudioFormat } from "./audioEncoding";
 import type { EffectInstance, Track } from "./tracks";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
-import { REGION_FADE_SECONDS } from "./regions";
-import { MIN_VOLUME_DB } from "./timeline";
 
-/**
- * How much is rendered past the last region, to catch effect tails. It covers
- * the longest reverb, and the silence after the real tail is trimmed off.
- */
-const MAX_TAIL_SECONDS = 20;
 /** Below what 16-bit audio can represent, so trimming it loses nothing. */
 const SILENCE_LEVEL = 10 ** (-96 / 20);
 
-/** The peak a normalised bounce reaches, leaving room for MP3 encoding. */
-export const NORMALIZE_PEAK_DB = -1;
-
-export type WavBitDepth = 16 | 24 | 32;
-export type Mp3Bitrate = 128 | 192 | 256 | 320;
+export type WavBitDepth = (typeof WAV_BIT_DEPTHS)[number];
+export type Mp3Bitrate = (typeof MP3_BITRATES)[number];
 export type BounceRange = "song" | "loop";
 
 export interface BounceSettings {

@@ -6,18 +6,18 @@ import {
     type Unzipped,
     type Zippable,
 } from "fflate";
-import { EFFECTS, restoreEffectInstance } from "./effects/registry";
 import {
     DEFAULT_BPM,
+    MASTER_TRACK_ID,
     MAX_BPM,
     MAX_PAN,
     MIN_BPM,
     MIN_PAN,
-    type Loop,
-} from "./timeline";
+} from "../constants";
+import { EFFECTS, restoreEffectInstance } from "./effects/registry";
+import type { Loop } from "./timeline";
 import {
     createId,
-    MASTER_TRACK_ID,
     type EffectInstance,
     type Region,
     type Track,
@@ -31,8 +31,6 @@ import {
  * IDs are left out of the file and created afresh on open. They only count up
  * within a session, so saved ones would collide with those made later.
  */
-export const PROJECT_EXTENSION = ".daw";
-
 const MANIFEST_PATH = "project.json";
 const FORMAT_NAME = "daw-project";
 const FORMAT_VERSION = 1;

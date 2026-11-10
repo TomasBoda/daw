@@ -1,3 +1,11 @@
+import {
+    DEFAULT_MASTER_VOLUME_DB,
+    DEFAULT_TRACK_VOLUME_DB,
+    MASTER_TRACK_COLOR,
+    MASTER_TRACK_ID,
+    TRACK_COLORS,
+} from "../constants";
+
 export interface Region {
     id: string;
     /** The decoded audio this region plays. Copies share the same audio. */
@@ -45,23 +53,6 @@ export interface Track {
     isMaster: boolean;
 }
 
-export const MASTER_TRACK_ID = "master";
-
-/**
- * Nocturne's track palette: one lightness and similar chroma, so no track
- * shouts over another on the dark canvas, in an order where neighbours differ.
- */
-const TRACK_COLORS = [
-    "oklch(0.76 0.13 75)",
-    "oklch(0.74 0.11 210)",
-    "oklch(0.74 0.14 150)",
-    "oklch(0.7 0.14 300)",
-    "oklch(0.7 0.15 25)",
-    "oklch(0.7 0.12 255)",
-    "oklch(0.76 0.12 180)",
-    "oklch(0.72 0.14 345)",
-];
-
 let nextId = 1;
 
 export const createId = (prefix: string) => `${prefix}-${nextId++}`;
@@ -72,7 +63,7 @@ const createTrack = (id: string, name: string, index: number): Track => ({
     color: TRACK_COLORS[index % TRACK_COLORS.length],
     regions: [],
     effects: [],
-    volume: -12,
+    volume: DEFAULT_TRACK_VOLUME_DB,
     pan: 0,
     muted: false,
     soloed: false,
@@ -86,8 +77,8 @@ export const BAKED_IN_TRACKS: Track[] = [
     createTrack("bass", "Track 2", 1),
     {
         ...createTrack(MASTER_TRACK_ID, "Master", 0),
-        color: "oklch(0.7 0.02 275)",
-        volume: 0,
+        color: MASTER_TRACK_COLOR,
+        volume: DEFAULT_MASTER_VOLUME_DB,
         isMaster: true,
     },
 ];

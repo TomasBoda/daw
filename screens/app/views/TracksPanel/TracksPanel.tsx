@@ -1,0 +1,185 @@
+import { useDaw } from "@/hooks/useDaw";
+import { DEFAULT_PIXELS_PER_SECOND, SIDEBAR_WIDTH } from "@/lib/constants";
+import { clampPixelsPerSecond } from "@/lib/daw/timeline";
+import { cn } from "@/lib/utils";
+import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getGridStyle } from "./grid";
+import { LoopBar } from "./LoopBar";
+import { Playhead } from "./Playhead";
+import { PlayheadFollower } from "./PlayheadFollower";
+import { RegionClip } from "./RegionClip";
+import { ScaleContext } from "./ScaleContext";
+import { TimelineRuler } from "./TimelineRuler";
+
+/** How much one trackpad pinch step zooms. */
+const ZOOM_SENSITIVITY = 0.01;
+
+interface TracksPanelProps {
+    /** The scroll container shared with the sidebar. */
+    scrollRef: RefObject<HTMLDivElement | null>;
+}
+
+/** Its loop strip and ruler stick to the top of the shared scroll container. */
+export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
+    const {
+        tracks,
+        timelineSeconds,
+        bpm,
+        loop,
+        selectedTrackId,
+        selectRegion,
+    } = useDaw();
+    const [pixelsPerSecond, setPixelsPerSecond] = useState(
+        DEFAULT_PIXELS_PER_SECOND
+    );
+    // Pinch events arrive faster than renders, so each one builds on this.
+    const zoomRef = useRef(DEFAULT_PIXELS_PER_SECOND);
+    const timelineSecondsRef = useRef(timelineSeconds);
+
+    useEffect(() => {
+        timelineSecondsRef.current = timelineSeconds;
+    }, [timelineSeconds]);
+    /** The moment of the song to keep under the pointer once zoomed. */
+    const zoomAnchor = useRef<{ seconds: number; offset: number } | null>(null);
+
+    // Trackpad pinches zoom the timeline, keeping the spot under the fingers
+    // in place. Chromium and Firefox report a pinch as a wheel event with Ctrl
+    // held; Safari has its own gesture events.
+    useEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const zoomAt = (clientX: number, factor: number) => {
+            const current = zoomRef.current;
+            // As in Logic, zooming out stops once the song fills the view.
+            const fitsView =
+                (scroller.clientWidth - SIDEBAR_WIDTH) /
+                timelineSecondsRef.current;
+            const next = Math.max(
+                clampPixelsPerSecond(current * factor),
+                Math.min(fitsView, current)
+            );
+
+            if (next === current) {
+                return;
+            }
+
+            // The sidebar covers the scroller's left edge.
+            const offset = Math.max(
+                clientX - scroller.getBoundingClientRect().left - SIDEBAR_WIDTH,
+                0
+            );
+
+            zoomAnchor.current = {
+                seconds: (scroller.scrollLeft + offset) / current,
+                offset,
+            };
+            zoomRef.current = next;
+            setPixelsPerSecond(next);
+        };
+
+        const handleWheel = (event: WheelEvent) => {
+            if (!event.ctrlKey) {
+                return;
+            }
+
+            // Otherwise the browser would zoom the whole page.
+            event.preventDefault();
+            zoomAt(event.clientX, Math.exp(-event.deltaY * ZOOM_SENSITIVITY));
+        };
+
+        let gestureScale = 1;
+
+        const handleGestureStart = (event: Event) => {
+            event.preventDefault();
+            gestureScale = 1;
+        };
+
+        const handleGestureChange = (event: Event) => {
+            const { scale, clientX } = event as Event & {
+                scale: number;
+                clientX: number;
+            };
+
+            event.preventDefault();
+            zoomAt(clientX, scale / gestureScale);
+            gestureScale = scale;
+        };
+
+        scroller.addEventListener("wheel", handleWheel, { passive: false });
+        scroller.addEventListener("gesturestart", handleGestureStart);
+        scroller.addEventListener("gesturechange", handleGestureChange);
+
+        return () => {
+            scroller.removeEventListener("wheel", handleWheel);
+            scroller.removeEventListener("gesturestart", handleGestureStart);
+            scroller.removeEventListener("gesturechange", handleGestureChange);
+        };
+    }, [scrollRef]);
+
+    // Before paint, so the anchored spot never visibly jumps.
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current;
+        const anchor = zoomAnchor.current;
+
+        if (scroller && anchor) {
+            scroller.scrollLeft =
+                anchor.seconds * pixelsPerSecond - anchor.offset;
+            zoomAnchor.current = null;
+        }
+    }, [pixelsPerSecond, scrollRef]);
+
+    return (
+        <ScaleContext.Provider value={pixelsPerSecond}>
+            <div
+                className="flex shrink-0 flex-col"
+                style={{ width: timelineSeconds * pixelsPerSecond }}
+            >
+                <LoopBar />
+                <TimelineRuler />
+
+                <div
+                    className="relative flex-1 bg-background"
+                    style={getGridStyle(bpm, pixelsPerSecond)}
+                >
+                    {loop && (
+                        <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
+                            style={{
+                                left: loop.start * pixelsPerSecond,
+                                width:
+                                    (loop.end - loop.start) * pixelsPerSecond,
+                            }}
+                        />
+                    )}
+                    {tracks.map((track) => (
+                        <div
+                            key={track.id}
+                            className={cn(
+                                "relative h-20 border-b border-white/5",
+                                track.id === selectedTrackId && "bg-white/2.5"
+                            )}
+                            onPointerDown={() => selectRegion(track.id, null)}
+                        >
+                            {track.regions.map((region) => (
+                                <RegionClip
+                                    key={region.id}
+                                    track={track}
+                                    region={region}
+                                />
+                            ))}
+                        </div>
+                    ))}
+
+                    <Playhead />
+                </div>
+            </div>
+
+            <PlayheadFollower scrollRef={scrollRef} />
+        </ScaleContext.Provider>
+    );
+};

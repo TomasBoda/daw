@@ -2,16 +2,17 @@
 
 import { useDaw } from "@/hooks/useDaw";
 import { useRef } from "react";
-import { BottomPanel } from "./views/BottomPanel";
-import { EffectsPanel } from "./views/EffectsPanel";
-import { EffectWindows } from "./views/EffectWindows";
+import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
+import { EffectWindows } from "./views/EffectWindows/EffectWindows";
+import { MixerPanel } from "./views/MixerPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
-import { SidebarPanel } from "./views/SidebarPanel";
-import { TopPanel } from "./views/TopPanel";
-import { TracksPanel } from "./views/TracksPanel";
+import { SidebarPanel } from "./views/SidebarPanel/SidebarPanel";
+import { TopPanel } from "./views/TopPanel/TopPanel";
+import { TracksPanel } from "./views/TracksPanel/TracksPanel";
 
 export const AppScreen = () => {
-    const { isMixerOpen, isEffectsPanelOpen } = useDaw();
+    const daw = useDaw();
+
     const tracksScrollRef = useRef<HTMLDivElement>(null);
 
     return (
@@ -19,11 +20,6 @@ export const AppScreen = () => {
             <div className="flex h-full w-full flex-col">
                 <TopPanel />
 
-                {/*
-                 * One scroll container for the track headers and the timeline,
-                 * so they can't drift apart while scrolling. The headers stick
-                 * to its left edge and the ruler to its top.
-                 */}
                 <div
                     ref={tracksScrollRef}
                     className="min-h-32 w-full flex-1 overflow-auto"
@@ -34,8 +30,8 @@ export const AppScreen = () => {
                     </div>
                 </div>
 
-                {isMixerOpen && <BottomPanel />}
-                {isEffectsPanelOpen && <EffectsPanel />}
+                {daw.isMixerOpen && <MixerPanel />}
+                {daw.isEffectsPanelOpen && <EffectsPanel />}
             </div>
 
             <EffectWindows />

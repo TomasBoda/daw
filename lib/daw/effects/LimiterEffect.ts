@@ -1,11 +1,6 @@
 import * as Tone from "tone";
-import {
-    createSerialProcessor,
-    defineEffect,
-    formatDecibels,
-    formatMilliseconds,
-    smoothTo,
-} from "./effect";
+import { formatDecibels, formatMilliseconds } from "../format";
+import { createSerialProcessor, defineEffect, smoothTo } from "./effect";
 
 /**
  * Web Audio compressors boost their output automatically, by 0.6 of the
@@ -52,6 +47,7 @@ export const LimiterEffect = defineEffect({
             ratio: 20,
             knee: 0,
         });
+
         const output = new Tone.Gain(
             getOutputGain(values.threshold, values.output)
         );

@@ -1,9 +1,8 @@
 import * as Tone from "tone";
+import { formatDecibels, formatPercent } from "../format";
 import {
     createSerialProcessor,
     defineEffect,
-    formatDecibels,
-    formatPercent,
     mixParam,
     smoothTo,
 } from "./effect";
@@ -34,6 +33,7 @@ export const DistortionEffect = defineEffect({
             oversample: "4x",
             wet: values.mix,
         });
+
         const output = new Tone.Gain(Tone.dbToGain(values.output));
 
         return createSerialProcessor([distortion, output], (next) => {

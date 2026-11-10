@@ -1,8 +1,4 @@
-/**
- * How finely the outline is traced. Enough for crisp detail up to 2.5 times the
- * default zoom; past that it stretches smoothly.
- */
-export const WAVEFORM_COLUMNS_PER_SECOND = 120;
+import { WAVEFORM_COLUMNS_PER_SECOND } from "../constants";
 
 /**
  * Traces the audio's real min and max levels as an SVG outline, with x in

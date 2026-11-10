@@ -26,40 +26,46 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 
 ## Where things are
 
-| Path                                      | Purpose                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------------------ |
-| `hooks/useDaw.tsx`                        | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
-| `lib/daw/DawEngine.ts`                    | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
-| `lib/daw/tracks.ts`                       | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
-| `lib/daw/regions.ts`                      | No-overlap placement and trimming rules                                  |
-| `lib/daw/timeline.ts`                     | Tempo, pixel scale, snapping, timeline length, formatting                |
-| `lib/daw/waveform.ts`                     | Builds the SVG waveform outline from decoded audio                       |
-| `lib/daw/metronome.ts`                    | Queues the click on each beat, including across loops                    |
-| `lib/daw/bounce.ts`                       | Renders the whole song offline, mirroring the live signal path           |
-| `lib/daw/audioEncoding.ts`                | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
-| `lib/daw/project.ts`                      | The `.daw` project format: packing, reading and validating               |
-| `lib/daw/projectFiles.ts`                 | Pickers for projects and bounces, saving over a file, download fallback  |
-| `lib/daw/effects/effect.ts`               | The effect contract, `defineEffect` and shared helpers                   |
-| `lib/daw/effects/registry.ts`             | `EFFECTS`, the list of effects users can add                             |
-| `lib/daw/effects/*Effect.ts(x)`           | One file per effect                                                      |
-| `screens/app/AppScreen.tsx`               | Page layout                                                              |
-| `screens/app/views/TopPanel.tsx`          | Control bar: File, Edit and View menus, toggles, transport and display   |
-| `screens/app/views/RemoveTrackDialog.tsx` | Confirms deleting a track that holds regions                             |
-| `screens/app/views/BounceDialog.tsx`      | The Bounce dialog: range, format, quality, rate, tails and normalising   |
-| `screens/app/views/SegmentedControl.tsx`  | Radio-group style segmented choice, used by the Bounce dialog            |
-| `components/BrandMark.tsx`                | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
-| `screens/app/views/SidebarPanel.tsx`      | Track headers                                                            |
-| `screens/app/views/TracksPanel.tsx`       | Loop strip, ruler, playhead, lanes, region drag and trim                 |
-| `screens/app/views/BottomPanel.tsx`       | Mixer strips                                                             |
-| `screens/app/views/EffectSlots.tsx`       | Audio FX slots in the mixer                                              |
-| `screens/app/views/EffectWindows.tsx`     | Floating effect editor windows                                           |
-| `screens/app/views/EffectsPanel.tsx`      | The selected track's strip and effects side by side, in place of mixer   |
-| `screens/app/views/EffectView.tsx`        | Title bar and fixed-height body shared by windows and the effects panel  |
-| `screens/app/views/EffectKnob.tsx`        | The knob every effect parameter uses                                     |
-| `screens/app/views/LevelMeter.tsx`        | Peak meter used in the sidebar and mixer                                 |
-| `screens/app/views/useReorderDrag.ts`     | Drag to reorder a list: tracks and effects in the effects panel          |
-| `screens/app/views/useTrackDrag.ts`       | Track reordering on top of it, shared by the sidebar and the mixer       |
-| `screens/app/views/TrackControls.tsx`     | Shared track menu, name, mute, solo, pan and volume controls             |
+| Path                                          | Purpose                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| `hooks/useDaw.tsx`                            | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
+| `hooks/useReorderDrag.ts`                     | Drag to reorder a list: tracks and effects in the effects panel          |
+| `hooks/useTrackDrag.ts`                       | Track reordering on top of it, shared by the sidebar and the mixer       |
+| `lib/constants.ts`                            | Every constant shared across files: limits, defaults, palette, sizes     |
+| `lib/daw/DawEngine.ts`                        | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
+| `lib/daw/tracks.ts`                           | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
+| `lib/daw/regions.ts`                          | No-overlap placement and trimming rules                                  |
+| `lib/daw/timeline.ts`                         | Tempo, pixel scale, snapping and timeline length                         |
+| `lib/daw/mixer.ts`                            | Fader dB to gain, and pan clamping                                       |
+| `lib/daw/format.ts`                           | Every display formatter: position, dB, pan, effect values, file sizes    |
+| `lib/daw/waveform.ts`                         | Builds the SVG waveform outline from decoded audio                       |
+| `lib/daw/metronome.ts`                        | Queues the click on each beat, including across loops                    |
+| `lib/daw/bounce.ts`                           | Renders the whole song offline, mirroring the live signal path           |
+| `lib/daw/audioEncoding.ts`                    | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
+| `lib/daw/project.ts`                          | The `.daw` project format: packing, reading and validating               |
+| `lib/daw/projectFiles.ts`                     | Pickers for projects and bounces, saving over a file, download fallback  |
+| `lib/daw/effects/effect.ts`                   | The effect contract, `defineEffect` and shared helpers                   |
+| `lib/daw/effects/registry.ts`                 | `EFFECTS`, the list of effects users can add                             |
+| `lib/daw/effects/*Effect.ts(x)`               | One file per effect                                                      |
+| `components/BrandMark.tsx`                    | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
+| `components/Tray.tsx`                         | The recessed tray that groups related controls                           |
+| `components/SegmentedControl.tsx`             | Radio-group style segmented choice, used by the Bounce dialog            |
+| `screens/app/AppScreen.tsx`                   | Page layout                                                              |
+| `screens/app/views/TopPanel/`                 | Control bar: menus, panel toggles, transport, display, status            |
+| `screens/app/views/TopPanel/GeneralMenu/`     | File, Edit and View menus, one file each                                 |
+| `screens/app/views/TopPanel/PositionDisplay/` | Bar, time, tempo field and signature readouts                            |
+| `screens/app/views/SidebarPanel/`             | Track headers: the panel and one row per track                           |
+| `screens/app/views/TracksPanel/`              | Zoom, loop strip, ruler, playhead and its follower, region drag and trim |
+| `screens/app/views/MixerPanel.tsx`            | The mixer: a channel strip per track                                     |
+| `screens/app/views/ChannelStrip/`             | A channel strip, its fader scale and its Audio FX slots                  |
+| `screens/app/views/TrackControls/`            | Track menu, name, mute and solo, pan knob, volume slider, level meter    |
+| `screens/app/views/EffectsPanel/`             | The selected track's strip and effects side by side, in place of mixer   |
+| `screens/app/views/EffectWindows/`            | Floating effect editor windows                                           |
+| `screens/app/views/EffectView/`               | Effect menu, title bar, fixed-height body and knob, shared by both       |
+| `screens/app/views/BounceDialog/`             | The Bounce dialog: range, format, quality, rate, tails and normalising   |
+| `screens/app/views/RemoveTrackDialog.tsx`     | Confirms deleting a track that holds regions                             |
+
+Each file exports one component. Small private parts only it uses, like a menu's items, sit beside it in the same file. A component with parts of its own gets a folder named after it. Constants that more than one file needs go in `lib/constants.ts`; a constant only one file uses stays in that file. Display formatters go in `lib/daw/format.ts`.
 
 ## Architecture
 
@@ -204,8 +210,8 @@ Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no
 - **Status colours** stay familiar from Logic: `play` (green), `mute` (blue), `solo` (yellow), `loop` (amber), `playhead` (near white) and `meter-low/mid/high`. Destructive notices use `destructive`.
 - **Lines** are white at low opacity (`white/5` to `white/14`) on dark, with `black/40`–`black/50` borders where a panel meets another. Raised things get a 1 px inner top highlight (`inset_0_1px_0_oklch(1_0_0/…)`) and recessed things an inner shadow.
 - **Type:** Instrument Sans (`font-sans`) for all UI at 13 px base, 11–12 px for secondary text. JetBrains Mono (`font-mono`, tabular, slashed zero) for every number: the display, dB, pan, values, shortcuts. Section labels are 9–10 px, semibold, uppercase with `tracking-[0.16em]`.
-- **Track colours** come from `TRACK_COLORS` in `tracks.ts`: one lightness and similar chroma. Regions use the track colour as a solid name bar over a 24% tint, with the waveform in the full colour. A muted track's regions dim and desaturate.
-- **Trays and segments:** related controls sit in a recessed `Tray` (`TopPanel.tsx`). Menu triggers such as File are segments in a tray (`MENU_TRIGGER_CLASS`), matching `SegmentedControl`: muted text at rest, raised `accent` with bright text while open or selected.
+- **Track colours** come from `TRACK_COLORS` in `lib/constants.ts`: one lightness and similar chroma. Regions use the track colour as a solid name bar over a 24% tint, with the waveform in the full colour. A muted track's regions dim and desaturate.
+- **Trays and segments:** related controls sit in a recessed `Tray` (`components/Tray.tsx`). Menu triggers such as File are segments in a tray (`MENU_TRIGGER_CLASS` in `TopPanel/GeneralMenu`), matching `SegmentedControl`: muted text at rest, raised `accent` with bright text while open or selected.
 - **No focus rings:** decided with the user. Controls show nothing extra when focused, and `globals.css` removes the browser outline. Menus keep their highlighted item, and the tempo field keeps its highlight while typing. Don't add `focus-visible:ring-*` back.
 - **Radii:** 4 px for small keys and chips, 5 px for regions, 8 px (`rounded-lg`) for trays, devices and menus, 12 px for dialogs.
 
@@ -215,6 +221,7 @@ Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no
 - Add UI primitives with `npx shadcn add <name>` (answer no when it offers to overwrite `button.tsx`, which carries Nocturne's variants), and style with the tokens in [Visual identity](#visual-identity) rather than raw colours.
 - Plain `useDaw` consumers don't need `"use client"`; `AppScreen.tsx` and `useDaw.tsx` already mark the client boundary.
 - Comments explain why, not what.
+- Declare components at module level, never inside another component. One declared during render is a new type on every render, so React remounts it: inputs lose focus and pointer captures drop. Lint (`react-hooks/static-components`) catches this.
 
 ## Not built yet
 

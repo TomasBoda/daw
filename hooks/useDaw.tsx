@@ -1,5 +1,10 @@
 "use client";
 
+import {
+    DEFAULT_BPM,
+    DEFAULT_PROJECT_NAME,
+    NORMALIZE_PEAK_DB,
+} from "@/lib/constants";
 import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
 import type { EffectProcessor } from "@/lib/daw/effects/effect";
 import { createEffectInstance } from "@/lib/daw/effects/registry";
@@ -19,15 +24,13 @@ import { encodeMp3, encodeWav } from "@/lib/daw/audioEncoding";
 import {
     getSongEnd,
     normalizeAudio,
-    NORMALIZE_PEAK_DB,
     type BounceSettings,
     type RenderSpan,
 } from "@/lib/daw/bounce";
 import { findFreeStart, isRangeFree, splitRegion } from "@/lib/daw/regions";
+import { clampPan } from "@/lib/daw/mixer";
 import {
     clampBpm,
-    clampPan,
-    DEFAULT_BPM,
     getSecondsPerBar,
     getTimelineBars,
     type Loop,
@@ -178,7 +181,6 @@ interface DawProviderProps {
 }
 
 const NOTICE_DURATION = 4000;
-const DEFAULT_PROJECT_NAME = "Untitled";
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";

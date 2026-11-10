@@ -1,5 +1,5 @@
 import type { AudioFormat } from "./audioEncoding";
-import { PROJECT_EXTENSION } from "./project";
+import { PROJECT_EXTENSION } from "../constants";
 
 interface PickerType {
     description: string;

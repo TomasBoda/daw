@@ -1,0 +1,87 @@
+import { useDaw } from "@/hooks/useDaw";
+import { formatPan, formatVolume } from "@/lib/daw/format";
+import type { Track } from "@/lib/daw/tracks";
+import { cn } from "@/lib/utils";
+import { CSSProperties, PointerEvent } from "react";
+import { LevelMeter } from "../TrackControls/LevelMeter";
+import { MuteSoloButtons } from "../TrackControls/MuteSoloButtons";
+import { PanKnob } from "../TrackControls/PanKnob";
+import { TrackName } from "../TrackControls/TrackName";
+import { VolumeSlider } from "../TrackControls/VolumeSlider";
+import { EffectSlots } from "./EffectSlots";
+import { FaderScale } from "./FaderScale";
+
+interface ChannelStripProps {
+    track: Track;
+    /**
+     * The effects panel shows the effects itself, and only ever holds the
+     * selected track, so its strip has no slots and no selection highlight.
+     */
+    isInEffectsPanel?: boolean;
+    /** Lets the mixer start a drag to reorder from this strip. */
+    onDragStart?: (event: PointerEvent<HTMLDivElement>) => void;
+    isDragged?: boolean;
+}
+
+export const ChannelStrip = ({
+    track,
+    isInEffectsPanel = false,
+    onDragStart,
+    isDragged = false,
+}: ChannelStripProps) => {
+    const { selectedTrackId, selectTrack } = useDaw();
+    const isSelected = !isInEffectsPanel && track.id === selectedTrackId;
+
+    return (
+        <div
+            className={cn(
+                "relative flex w-24 shrink-0 flex-col items-center gap-2.5 border-r border-black/40 px-2 pt-3 pb-2.5 shadow-[1px_0_0_oklch(1_0_0/0.03)] transition-opacity select-none",
+                isSelected && "bg-white/4.5",
+                isDragged && "opacity-45"
+            )}
+            style={{ "--track": track.color } as CSSProperties}
+            onPointerDown={(event) => {
+                selectTrack(track.id);
+                onDragStart?.(event);
+            }}
+        >
+            {isSelected && (
+                <span
+                    aria-hidden
+                    className="absolute inset-x-0 top-0 h-0.5 bg-primary shadow-[0_0_8px_var(--primary)]"
+                />
+            )}
+
+            {!isInEffectsPanel && <EffectSlots track={track} />}
+
+            <div className="flex h-7 items-center gap-1.5">
+                <PanKnob track={track} className="size-7" />
+                <span className="w-7 font-mono text-[10px] text-muted-foreground">
+                    {!track.isMaster && formatPan(track.pan)}
+                </span>
+            </div>
+
+            <span className="rounded-lg bg-display px-1.5 py-0.5 font-mono text-[10px] text-foreground/85 ring-1 ring-white/6">
+                {formatVolume(track.volume)}
+            </span>
+
+            <div className="flex min-h-0 flex-1 gap-1.5">
+                <FaderScale />
+                <VolumeSlider track={track} orientation="vertical" />
+                {/* Inset like the cap's travel, so meter and scale agree. */}
+                <div className="flex py-2">
+                    <LevelMeter trackId={track.id} orientation="vertical" />
+                </div>
+            </div>
+
+            <MuteSoloButtons track={track} />
+
+            <div className="flex w-full items-center justify-center rounded-lg bg-[color-mix(in_oklch,var(--track)_26%,transparent)] px-1.5 py-1 ring-1 ring-[color-mix(in_oklch,var(--track)_40%,transparent)]">
+                <TrackName
+                    track={track}
+                    className="min-w-0 truncate text-[11px] font-semibold"
+                />
+            </div>
+        </div>
+    );
+};

@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import type * as Tone from "tone";
+import { formatPercent } from "../format";
 
 export interface EffectParamSpec {
     label: string;
@@ -97,30 +98,6 @@ export const smoothTo = (
 ) => {
     param.linearRampTo(value, SMOOTHING_SECONDS);
 };
-
-export const formatDecibels = (value: number) =>
-    `${value > 0 ? "+" : ""}${value.toFixed(1)} dB`;
-
-export const formatHertz = (value: number) =>
-    value >= 1000
-        ? `${(value / 1000).toFixed(1)} kHz`
-        : `${Math.round(value)} Hz`;
-
-export const formatMilliseconds = (seconds: number) =>
-    `${(seconds * 1000).toFixed(seconds < 0.01 ? 1 : 0)} ms`;
-
-export const formatRatio = (value: number) => `${value.toFixed(1)}:1`;
-
-export const formatNumber = (value: number) => value.toFixed(2);
-
-export const formatPercent = (value: number) => `${Math.round(value * 100)}%`;
-
-export const formatSeconds = (seconds: number) =>
-    seconds < 1 ? formatMilliseconds(seconds) : `${seconds.toFixed(2)} s`;
-
-export const formatRate = (value: number) => `${value.toFixed(2)} Hz`;
-
-export const formatDegrees = (value: number) => `${Math.round(value)}°`;
 
 /** The dry/wet balance knob, which most effects share. */
 export const mixParam = (defaultValue: number): EffectParamSpec => ({

@@ -1,10 +1,8 @@
 import * as Tone from "tone";
+import { formatDegrees, formatPercent, formatRate } from "../format";
 import {
     createSerialProcessor,
     defineEffect,
-    formatDegrees,
-    formatPercent,
-    formatRate,
     mixParam,
     smoothTo,
 } from "./effect";
@@ -44,6 +42,7 @@ export const TremoloEffect = defineEffect({
             spread: values.spread,
             wet: values.mix,
         }).start();
+
         let spread = values.spread;
 
         return createSerialProcessor([tremolo], (next) => {

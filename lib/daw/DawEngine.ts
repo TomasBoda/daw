@@ -1,17 +1,16 @@
 import * as Tone from "tone";
+import {
+    MASTER_TRACK_ID,
+    MIN_VOLUME_DB,
+    QUEUE_AHEAD_SECONDS,
+    REGION_FADE_SECONDS,
+} from "../constants";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
 import { renderSong } from "./bounce";
 import { Metronome } from "./metronome";
-import { REGION_FADE_SECONDS } from "./regions";
-import { MIN_VOLUME_DB, type Loop } from "./timeline";
-import {
-    MASTER_TRACK_ID,
-    type EffectInstance,
-    type Region,
-    type RegionRange,
-    type Track,
-} from "./tracks";
+import type { Loop } from "./timeline";
+import type { EffectInstance, Region, RegionRange, Track } from "./tracks";
 import { createWaveform } from "./waveform";
 
 export type TransportState = "stopped" | "playing" | "paused";
@@ -66,8 +65,6 @@ const VOLUME_RAMP = 0.02;
 /** Long enough to see every sample between two animation frames. */
 const METER_SAMPLES = 1024;
 const METER_FALL_DB_PER_SECOND = 30;
-/** How far ahead each loop repeat is queued, so it starts sample-accurately. */
-const LOOP_QUEUE_AHEAD = 0.15;
 const QUEUE_INTERVAL = 0.025;
 
 /**
@@ -672,7 +669,7 @@ export class DawEngine {
             return;
         }
 
-        while (this.nextLoopStart - Tone.now() < LOOP_QUEUE_AHEAD) {
+        while (this.nextLoopStart - Tone.now() < QUEUE_AHEAD_SECONDS) {
             const when = this.nextLoopStart;
 
             this.regionVoices.forEach((voice) => {

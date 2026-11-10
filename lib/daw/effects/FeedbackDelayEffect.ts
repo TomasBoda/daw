@@ -1,9 +1,8 @@
 import * as Tone from "tone";
+import { formatPercent, formatSeconds } from "../format";
 import {
     createSerialProcessor,
     defineEffect,
-    formatPercent,
-    formatSeconds,
     mixParam,
     smoothTo,
 } from "./effect";

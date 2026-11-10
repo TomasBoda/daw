@@ -1,13 +1,7 @@
 import * as Tone from "tone";
-import {
-    BEATS_PER_BAR,
-    DEFAULT_BPM,
-    getSecondsPerBeat,
-    type Loop,
-} from "./timeline";
+import { BEATS_PER_BAR, DEFAULT_BPM, QUEUE_AHEAD_SECONDS } from "../constants";
+import { getSecondsPerBeat, type Loop } from "./timeline";
 
-/** How far ahead clicks are queued, so each one lands sample-accurately. */
-const QUEUE_AHEAD = 0.15;
 const CLICK_SECONDS = 0.04;
 const CLICK_DECAY_SECONDS = 0.008;
 const DOWNBEAT_HZ = 1760;
@@ -85,7 +79,7 @@ export class Metronome {
     queue(loop: Loop | null) {
         const secondsPerBeat = getSecondsPerBeat(this.bpm);
         const now = Tone.now();
-        const horizon = now + QUEUE_AHEAD;
+        const horizon = now + QUEUE_AHEAD_SECONDS;
 
         this.queued = this.queued.filter(({ when }) => when > now);
 

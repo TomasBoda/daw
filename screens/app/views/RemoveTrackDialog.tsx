@@ -7,11 +7,9 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { useDaw } from "@/hooks/useDaw";
+import { formatCount } from "@/lib/daw/format";
 import type { Track } from "@/lib/daw/tracks";
 import { useRef, useState } from "react";
-
-const countLabel = (count: number, noun: string) =>
-    `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
  * Asks before deleting a track that holds audio, as there's no undo. Laid out
@@ -42,7 +40,7 @@ export const RemoveTrackDialog = () => {
         >
             <DialogContent
                 initialFocus={deleteRef}
-                className="gap-5 overflow-hidden p-0 sm:max-w-[26rem]"
+                className="gap-5 overflow-hidden p-0 sm:max-w-104"
             >
                 <DialogHeader className="px-6 pt-6">
                     <DialogTitle>Delete Track</DialogTitle>
@@ -63,8 +61,8 @@ export const RemoveTrackDialog = () => {
                                 {track.name}
                             </span>
                             <span className="font-mono text-[11px] text-muted-foreground">
-                                {countLabel(track.regions.length, "region")} ·{" "}
-                                {countLabel(track.effects.length, "effect")}
+                                {formatCount(track.regions.length, "region")} ·{" "}
+                                {formatCount(track.effects.length, "effect")}
                             </span>
                         </div>
                     </div>

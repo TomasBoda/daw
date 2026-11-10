@@ -1,12 +1,6 @@
 import * as Tone from "tone";
-import {
-    createSerialProcessor,
-    defineEffect,
-    formatDecibels,
-    formatMilliseconds,
-    formatRatio,
-    smoothTo,
-} from "./effect";
+import { formatDecibels, formatMilliseconds, formatRatio } from "../format";
+import { createSerialProcessor, defineEffect, smoothTo } from "./effect";
 
 export const CompressorEffect = defineEffect({
     type: "compressor",
@@ -66,6 +60,7 @@ export const CompressorEffect = defineEffect({
             attack: values.attack,
             release: values.release,
         });
+
         const makeup = new Tone.Gain(Tone.dbToGain(values.makeup));
 
         return createSerialProcessor([compressor, makeup], (next) => {

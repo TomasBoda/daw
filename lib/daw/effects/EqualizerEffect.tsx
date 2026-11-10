@@ -1,14 +1,12 @@
 import { ReactNode, useEffect, useMemo, useRef } from "react";
 import * as Tone from "tone";
+import { formatDecibels, formatHertz, formatNumber } from "../format";
 import {
     createSerialProcessor,
     defineEffect,
     EffectEditorProps,
     EffectProcessor,
     EffectValues,
-    formatDecibels,
-    formatHertz,
-    formatNumber,
     smoothTo,
 } from "./effect";
 
@@ -235,6 +233,7 @@ const EqualizerEditor = ({
                     y2={CURVE_HEIGHT / 2}
                     className="stroke-white/6"
                 />
+
                 {GRID_FREQUENCIES.map((frequency) => (
                     <line
                         key={frequency}
@@ -245,7 +244,9 @@ const EqualizerEditor = ({
                         className="stroke-white/6"
                     />
                 ))}
+
                 <path ref={spectrumRef} className="fill-primary/18" />
+
                 <path
                     d={curvePath}
                     fill="none"
@@ -259,11 +260,13 @@ const EqualizerEditor = ({
                     {knobs.lowFrequency}
                     {knobs.lowGain}
                 </Band>
+
                 <Band title="Mid">
                     {knobs.midFrequency}
                     {knobs.midGain}
                     {knobs.midQ}
                 </Band>
+
                 <Band title="High">
                     {knobs.highFrequency}
                     {knobs.highGain}
@@ -283,12 +286,14 @@ export const EqualizerEffect = defineEffect({
             frequency: values.lowFrequency,
             gain: values.lowGain,
         });
+
         const mid = new Tone.Filter({
             type: "peaking",
             frequency: values.midFrequency,
             gain: values.midGain,
             Q: values.midQ,
         });
+
         const high = new Tone.Filter({
             type: "highshelf",
             frequency: values.highFrequency,

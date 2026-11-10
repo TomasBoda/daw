@@ -4,8 +4,6 @@ export type AudioFormat = "wav" | "mp3";
 const MP3_FRAME_SAMPLES = 1152;
 /** How many frames to encode before letting the page respond again. */
 const MP3_FRAMES_PER_BATCH = 50;
-/** MP3 has no rate above this, so faster bounces can't be MP3s. */
-export const MAX_MP3_SAMPLE_RATE = 48000;
 
 const WAV_FORMAT_PCM = 1;
 const WAV_FORMAT_FLOAT = 3;

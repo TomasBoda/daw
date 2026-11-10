@@ -1,11 +1,6 @@
 import * as Tone from "tone";
-import {
-    defineEffect,
-    formatDecibels,
-    formatHertz,
-    mixParam,
-    smoothTo,
-} from "./effect";
+import { formatDecibels, formatHertz } from "../format";
+import { defineEffect, mixParam, smoothTo } from "./effect";
 
 const CURVE_LENGTH = 4096;
 
@@ -54,13 +49,17 @@ export const OverdriveEffect = defineEffect({
             createSoftClip(values.drive),
             CURVE_LENGTH
         );
+
         const compensation = new Tone.Gain(getLevelCompensation(values.drive));
+
         const tone = new Tone.Filter({
             type: "lowpass",
             frequency: values.tone,
         });
+
         const dryWet = new Tone.CrossFade(values.mix);
         const output = new Tone.Gain(Tone.dbToGain(values.output));
+
         let drive = values.drive;
 
         shaper.oversample = "4x";

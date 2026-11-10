@@ -1,9 +1,8 @@
 import * as Tone from "tone";
+import { formatMilliseconds, formatSeconds } from "../format";
 import {
     createSerialProcessor,
     defineEffect,
-    formatMilliseconds,
-    formatSeconds,
     mixParam,
     smoothTo,
 } from "./effect";
@@ -41,6 +40,7 @@ export const ReverbEffect = defineEffect({
             preDelay: values.preDelay,
             wet: values.mix,
         });
+
         let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
 
         const processor = createSerialProcessor<keyof typeof params>(
@@ -48,6 +48,7 @@ export const ReverbEffect = defineEffect({
             (next) => {
                 smoothTo(reverb.wet, next.mix);
                 clearTimeout(rebuildTimer);
+
                 rebuildTimer = setTimeout(() => {
                     if (reverb.decay !== next.decay) {
                         reverb.decay = next.decay;
