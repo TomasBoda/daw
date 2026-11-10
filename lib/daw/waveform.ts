@@ -1,12 +1,16 @@
-import { PIXELS_PER_SECOND } from "./timeline";
+/**
+ * How finely the outline is traced. Enough for crisp detail up to 2.5 times the
+ * default zoom; past that it stretches smoothly.
+ */
+export const WAVEFORM_COLUMNS_PER_SECOND = 120;
 
 /**
- * Traces the audio's real min and max levels as an SVG outline. It has one
- * column per timeline pixel, and y runs from 0 (full scale up) to 2 (full scale
- * down).
+ * Traces the audio's real min and max levels as an SVG outline, with x in
+ * columns and y from 0 (full scale up) to 2 (full scale down). It's stretched
+ * to the region's width at whatever the zoom is.
  */
 export const createWaveform = (buffer: AudioBuffer) => {
-    const width = Math.ceil(buffer.duration * PIXELS_PER_SECOND);
+    const width = Math.ceil(buffer.duration * WAVEFORM_COLUMNS_PER_SECOND);
     const samplesPerColumn = buffer.length / width;
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
         buffer.getChannelData(c)

@@ -25,8 +25,19 @@ export const MIN_LOOP_SECONDS = 0.25;
 const MIN_TIMELINE_BARS = 32;
 const TIMELINE_PADDING_BARS = 8;
 
-/** Fixed whatever the tempo, so audio keeps its size when the grid changes. */
-export const PIXELS_PER_SECOND = 48;
+/**
+ * The timeline's default zoom. It doesn't change with the tempo, so audio keeps
+ * its size when the grid does. Pinching zooms between the limits.
+ */
+export const DEFAULT_PIXELS_PER_SECOND = 48;
+export const MIN_PIXELS_PER_SECOND = 4;
+export const MAX_PIXELS_PER_SECOND = 480;
+
+export const clampPixelsPerSecond = (pixelsPerSecond: number) =>
+    Math.min(
+        Math.max(pixelsPerSecond, MIN_PIXELS_PER_SECOND),
+        MAX_PIXELS_PER_SECOND
+    );
 
 /** The bottom of the fader range is treated as silence. */
 export const MIN_VOLUME_DB = -60;

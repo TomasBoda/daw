@@ -7,8 +7,9 @@ import {
 import {
     getSecondsPerBar,
     getSecondsPerBeat,
+    clampPixelsPerSecond,
+    DEFAULT_PIXELS_PER_SECOND,
     MIN_LOOP_SECONDS,
-    PIXELS_PER_SECOND,
     snapToBeat,
     volumeToGain,
     type Loop,
@@ -20,14 +21,18 @@ import {
     type Track,
 } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
+import { WAVEFORM_COLUMNS_PER_SECOND } from "@/lib/daw/waveform";
 import { SIDEBAR_WIDTH } from "./SidebarPanel";
 import {
     ComponentProps,
+    createContext,
     CSSProperties,
     PointerEvent,
     ReactNode,
     RefObject,
+    useContext,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from "react";
@@ -40,25 +45,71 @@ const COPY_DRAG_THRESHOLD = 4;
 /** How far the pointer must travel before a press counts as a drag. */
 const LOOP_DRAG_THRESHOLD = 4;
 
-const getBarPixels = (bpm: number) => getSecondsPerBar(bpm) * PIXELS_PER_SECOND;
-const getBeatPixels = (bpm: number) =>
-    getSecondsPerBeat(bpm) * PIXELS_PER_SECOND;
+/** The timeline's zoom, in pixels per second of audio. */
+const ScaleContext = createContext(DEFAULT_PIXELS_PER_SECOND);
+const usePixelsPerSecond = () => useContext(ScaleContext);
 
-/** Bar lines, with fainter beat lines between them. */
-const getGridStyle = (bpm: number) => ({
-    backgroundImage:
-        "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px), linear-gradient(to right, oklch(1 0 0 / 2.5%) 1px, transparent 1px)",
-    backgroundSize: `${getBarPixels(bpm)}px 100%, ${getBeatPixels(bpm)}px 100%`,
-});
+/** How much one trackpad pinch step zooms. */
+const ZOOM_SENSITIVITY = 0.01;
+/** Ruler numbers and grid lines thin out below these spacings. */
+const MIN_LABEL_SPACING = 32;
+const MIN_BAR_LINE_SPACING = 12;
+const MIN_BEAT_LINE_SPACING = 6;
 
-/** Short beat ticks along the bottom of the ruler. */
-const getRulerTicksStyle = (bpm: number) => ({
-    backgroundImage:
-        "linear-gradient(to right, oklch(1 0 0 / 16%) 1px, transparent 1px)",
-    backgroundSize: `${getBeatPixels(bpm)}px 5px`,
-    backgroundPosition: "0 100%",
-    backgroundRepeat: "repeat-x",
-});
+const getBarPixels = (bpm: number, pixelsPerSecond: number) =>
+    getSecondsPerBar(bpm) * pixelsPerSecond;
+const getBeatPixels = (bpm: number, pixelsPerSecond: number) =>
+    getSecondsPerBeat(bpm) * pixelsPerSecond;
+
+/** Every how many bars to mark, so marks never get closer than `spacing`. */
+const getBarStep = (barPixels: number, spacing: number) => {
+    let step = 1;
+
+    while (barPixels * step < spacing) {
+        step *= 2;
+    }
+
+    return step;
+};
+
+/** Bar lines, with fainter beat lines between them while there's room. */
+const getGridStyle = (bpm: number, pixelsPerSecond: number) => {
+    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+    const beatPixels = getBeatPixels(bpm, pixelsPerSecond);
+    const barLines = `${barPixels * getBarStep(barPixels, MIN_BAR_LINE_SPACING)}px 100%`;
+
+    if (beatPixels < MIN_BEAT_LINE_SPACING) {
+        return {
+            backgroundImage:
+                "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px)",
+            backgroundSize: barLines,
+        };
+    }
+
+    return {
+        backgroundImage:
+            "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px), linear-gradient(to right, oklch(1 0 0 / 2.5%) 1px, transparent 1px)",
+        backgroundSize: `${barLines}, ${beatPixels}px 100%`,
+    };
+};
+
+/** Short ticks along the bottom of the ruler, on beats while there's room. */
+const getRulerTicksStyle = (bpm: number, pixelsPerSecond: number) => {
+    const beatPixels = getBeatPixels(bpm, pixelsPerSecond);
+    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+    const tickSpacing =
+        beatPixels >= MIN_BEAT_LINE_SPACING
+            ? beatPixels
+            : barPixels * getBarStep(barPixels, MIN_BAR_LINE_SPACING);
+
+    return {
+        backgroundImage:
+            "linear-gradient(to right, oklch(1 0 0 / 16%) 1px, transparent 1px)",
+        backgroundSize: `${tickSpacing}px 5px`,
+        backgroundPosition: "0 100%",
+        backgroundRepeat: "repeat-x",
+    };
+};
 
 const useSnap = () => {
     const { bpm } = useDaw();
@@ -73,12 +124,13 @@ interface PlayheadProps {
 
 const Playhead = ({ children }: PlayheadProps) => {
     const position = usePlayhead();
+    const pixelsPerSecond = usePixelsPerSecond();
 
     return (
         <div
             className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-playhead shadow-[0_0_6px_oklch(1_0_0/0.45),0_0_1px_oklch(0_0_0/0.9)]"
             style={{
-                transform: `translateX(${position * PIXELS_PER_SECOND}px)`,
+                transform: `translateX(${position * pixelsPerSecond}px)`,
             }}
         >
             {children}
@@ -109,6 +161,10 @@ const isInView = (scroller: HTMLDivElement, x: number) => {
 const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
     const position = usePlayhead();
     const { transportState, getPlayhead } = useDaw();
+    const pixelsPerSecond = usePixelsPerSecond();
+    // Read, not depended on: zooming isn't a reason to jump to the playhead,
+    // and would undo the zoom keeping the spot under the pointer in place.
+    const zoomRef = useRef(pixelsPerSecond);
     const isFollowing = useRef(true);
     /** The last scroll position seen, to tell the user's scrolls from ours. */
     const knownScrollLeft = useRef(0);
@@ -129,7 +185,7 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
             knownScrollLeft.current = scroller.scrollLeft;
             isFollowing.current = isInView(
                 scroller,
-                getPlayhead() * PIXELS_PER_SECOND
+                getPlayhead() * zoomRef.current
             );
         };
 
@@ -137,6 +193,10 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
 
         return () => scroller.removeEventListener("scroll", handleScroll);
     }, [scrollRef, getPlayhead]);
+
+    useEffect(() => {
+        zoomRef.current = pixelsPerSecond;
+    }, [pixelsPerSecond]);
 
     // Declared first, so it runs before the effect below on the same render.
     useEffect(() => {
@@ -150,7 +210,7 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
             return;
         }
 
-        const x = position * PIXELS_PER_SECOND;
+        const x = position * zoomRef.current;
 
         // Outside playback, the playhead only moves when the user moves it.
         if (transportState !== "playing" || isInView(scroller, x)) {
@@ -168,6 +228,7 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
 
 const LoopBar = () => {
     const { timelineSeconds, bpm, loop, setLoop } = useDaw();
+    const pixelsPerSecond = usePixelsPerSecond();
     const snap = useSnap();
     const [draft, setDraft] = useState<Loop | null>(null);
     const dragStart = useRef<{
@@ -183,7 +244,7 @@ const LoopBar = () => {
     const getPointerSeconds = (event: PointerEvent<HTMLDivElement>) => {
         const { left } = event.currentTarget.getBoundingClientRect();
 
-        return (event.clientX - left) / PIXELS_PER_SECOND;
+        return (event.clientX - left) / pixelsPerSecond;
     };
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -262,7 +323,7 @@ const LoopBar = () => {
         <div
             title="Drag to create a loop. Drag a loop to move it, click it to remove it"
             className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-surface select-none"
-            style={getGridStyle(bpm)}
+            style={getGridStyle(bpm, pixelsPerSecond)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -273,10 +334,9 @@ const LoopBar = () => {
                     data-slot="loop"
                     className="absolute inset-y-0.5 cursor-grab rounded-[3px] bg-loop/85 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)] ring-1 ring-black/40 active:cursor-grabbing"
                     style={{
-                        left: shownLoop.start * PIXELS_PER_SECOND,
+                        left: shownLoop.start * pixelsPerSecond,
                         width:
-                            (shownLoop.end - shownLoop.start) *
-                            PIXELS_PER_SECOND,
+                            (shownLoop.end - shownLoop.start) * pixelsPerSecond,
                     }}
                 />
             )}
@@ -286,13 +346,17 @@ const LoopBar = () => {
 
 const TimelineRuler = () => {
     const { timelineBars, bpm, seek, resume, pause, transportState } = useDaw();
+    const pixelsPerSecond = usePixelsPerSecond();
+    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+    // Numbers every bar, or every 2, 4… bars when bars get narrow.
+    const labelStep = getBarStep(barPixels, MIN_LABEL_SPACING);
     const snap = useSnap();
     const shouldResume = useRef(false);
 
     const seekToPointer = (event: PointerEvent<HTMLDivElement>) => {
         const { left } = event.currentTarget.getBoundingClientRect();
 
-        seek(snap((event.clientX - left) / PIXELS_PER_SECOND, event));
+        seek(snap((event.clientX - left) / pixelsPerSecond, event));
     };
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -324,17 +388,20 @@ const TimelineRuler = () => {
     return (
         <div
             className="sticky top-3.5 z-20 h-8 shrink-0 cursor-pointer touch-none border-b bg-surface shadow-[0_1px_0_oklch(0_0_0/0.3)] select-none"
-            style={getRulerTicksStyle(bpm)}
+            style={getRulerTicksStyle(bpm, pixelsPerSecond)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerEnd}
         >
-            {Array.from({ length: timelineBars }, (_, bar) => (
+            {Array.from(
+                { length: Math.ceil(timelineBars / labelStep) },
+                (_, index) => index * labelStep
+            ).map((bar) => (
                 <span
                     key={bar}
                     className="absolute inset-y-0 flex items-start border-l border-white/14 pt-1 pl-1.5 font-mono text-[10px] leading-none font-medium text-muted-foreground"
-                    style={{ left: bar * getBarPixels(bpm) }}
+                    style={{ left: bar * barPixels }}
                 >
                     {bar + 1}
                 </span>
@@ -365,8 +432,8 @@ interface RegionWaveformProps {
 const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
     const { getWaveform } = useDaw();
     const waveform = getWaveform(region.audioId);
-    const visibleStart = region.audioOffset * PIXELS_PER_SECOND;
-    const visibleWidth = region.duration * PIXELS_PER_SECOND;
+    const visibleStart = region.audioOffset * WAVEFORM_COLUMNS_PER_SECOND;
+    const visibleWidth = region.duration * WAVEFORM_COLUMNS_PER_SECOND;
 
     if (!waveform) {
         return null;
@@ -405,6 +472,7 @@ const RegionBlock = ({
     ...props
 }: RegionBlockProps) => {
     const { tracks } = useDaw();
+    const pixelsPerSecond = usePixelsPerSecond();
 
     return (
         <div
@@ -415,8 +483,8 @@ const RegionBlock = ({
             )}
             style={
                 {
-                    left: startTime * PIXELS_PER_SECOND,
-                    width: region.duration * PIXELS_PER_SECOND,
+                    left: startTime * pixelsPerSecond,
+                    width: region.duration * pixelsPerSecond,
                     transform: `translateY(${laneOffset}px)`,
                     "--region": track.color,
                 } as CSSProperties
@@ -482,6 +550,7 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
         selectRegion,
     } = useDaw();
     const snap = useSnap();
+    const pixelsPerSecond = usePixelsPerSecond();
     const [drag, setDrag] = useState<RegionDrag | null>(null);
     const [trim, setTrim] = useState<RegionTrim | null>(null);
     const dragOrigin = useRef({ x: 0, y: 0 });
@@ -530,7 +599,7 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
         edge: TrimEdge
     ) => {
         const deltaSeconds =
-            (event.clientX - dragOrigin.current.x) / PIXELS_PER_SECOND;
+            (event.clientX - dragOrigin.current.x) / pixelsPerSecond;
         const others = track.regions.filter(({ id }) => id !== region.id);
         const range =
             edge === "start"
@@ -575,7 +644,7 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
             return;
         }
 
-        const deltaSeconds = deltaX / PIXELS_PER_SECOND;
+        const deltaSeconds = deltaX / pixelsPerSecond;
         const deltaLanes = Math.round(deltaY / LANE_HEIGHT);
         // The master is always last and can't hold regions.
         const targetTrack =
@@ -683,28 +752,130 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         selectedTrackId,
         selectRegion,
     } = useDaw();
+    const [pixelsPerSecond, setPixelsPerSecond] = useState(
+        DEFAULT_PIXELS_PER_SECOND
+    );
+    // Pinch events arrive faster than renders, so each one builds on this.
+    const zoomRef = useRef(DEFAULT_PIXELS_PER_SECOND);
+    const timelineSecondsRef = useRef(timelineSeconds);
+
+    useEffect(() => {
+        timelineSecondsRef.current = timelineSeconds;
+    }, [timelineSeconds]);
+    /** The moment of the song to keep under the pointer once zoomed. */
+    const zoomAnchor = useRef<{ seconds: number; offset: number } | null>(null);
+
+    // Trackpad pinches zoom the timeline, keeping the spot under the fingers
+    // in place. Chromium and Firefox report a pinch as a wheel event with Ctrl
+    // held; Safari has its own gesture events.
+    useEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const zoomAt = (clientX: number, factor: number) => {
+            const current = zoomRef.current;
+            // As in Logic, zooming out stops once the song fills the view.
+            const fitsView =
+                (scroller.clientWidth - SIDEBAR_WIDTH) /
+                timelineSecondsRef.current;
+            const next = Math.max(
+                clampPixelsPerSecond(current * factor),
+                Math.min(fitsView, current)
+            );
+
+            if (next === current) {
+                return;
+            }
+
+            // The sidebar covers the scroller's left edge.
+            const offset = Math.max(
+                clientX - scroller.getBoundingClientRect().left - SIDEBAR_WIDTH,
+                0
+            );
+
+            zoomAnchor.current = {
+                seconds: (scroller.scrollLeft + offset) / current,
+                offset,
+            };
+            zoomRef.current = next;
+            setPixelsPerSecond(next);
+        };
+
+        const handleWheel = (event: WheelEvent) => {
+            if (!event.ctrlKey) {
+                return;
+            }
+
+            // Otherwise the browser would zoom the whole page.
+            event.preventDefault();
+            zoomAt(event.clientX, Math.exp(-event.deltaY * ZOOM_SENSITIVITY));
+        };
+
+        let gestureScale = 1;
+
+        const handleGestureStart = (event: Event) => {
+            event.preventDefault();
+            gestureScale = 1;
+        };
+
+        const handleGestureChange = (event: Event) => {
+            const { scale, clientX } = event as Event & {
+                scale: number;
+                clientX: number;
+            };
+
+            event.preventDefault();
+            zoomAt(clientX, scale / gestureScale);
+            gestureScale = scale;
+        };
+
+        scroller.addEventListener("wheel", handleWheel, { passive: false });
+        scroller.addEventListener("gesturestart", handleGestureStart);
+        scroller.addEventListener("gesturechange", handleGestureChange);
+
+        return () => {
+            scroller.removeEventListener("wheel", handleWheel);
+            scroller.removeEventListener("gesturestart", handleGestureStart);
+            scroller.removeEventListener("gesturechange", handleGestureChange);
+        };
+    }, [scrollRef]);
+
+    // Before paint, so the anchored spot never visibly jumps.
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current;
+        const anchor = zoomAnchor.current;
+
+        if (scroller && anchor) {
+            scroller.scrollLeft =
+                anchor.seconds * pixelsPerSecond - anchor.offset;
+            zoomAnchor.current = null;
+        }
+    }, [pixelsPerSecond, scrollRef]);
 
     return (
-        <>
+        <ScaleContext.Provider value={pixelsPerSecond}>
             <div
                 className="flex shrink-0 flex-col"
-                style={{ width: timelineSeconds * PIXELS_PER_SECOND }}
+                style={{ width: timelineSeconds * pixelsPerSecond }}
             >
                 <LoopBar />
                 <TimelineRuler />
 
                 <div
                     className="relative flex-1 bg-background"
-                    style={getGridStyle(bpm)}
+                    style={getGridStyle(bpm, pixelsPerSecond)}
                 >
                     {loop && (
                         <div
                             aria-hidden
                             className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
                             style={{
-                                left: loop.start * PIXELS_PER_SECOND,
+                                left: loop.start * pixelsPerSecond,
                                 width:
-                                    (loop.end - loop.start) * PIXELS_PER_SECOND,
+                                    (loop.end - loop.start) * pixelsPerSecond,
                             }}
                         />
                     )}
@@ -733,6 +904,6 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
             </div>
 
             <PlayheadFollower scrollRef={scrollRef} />
-        </>
+        </ScaleContext.Provider>
     );
 };

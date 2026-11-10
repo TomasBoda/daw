@@ -82,6 +82,8 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs. The metronome queues its clicks the same way.
 
+**Zoom is a view setting inside `TracksPanel`.** Its components read the scale from `ScaleContext` (`usePixelsPerSecond`), so nothing outside the timeline re-renders on a pinch. Waveforms are traced at a fixed `WAVEFORM_COLUMNS_PER_SECOND` and stretched to fit. `PlayheadFollower` reads the zoom through a ref, because jumping to the playhead whenever the zoom changes would undo the pointer anchoring.
+
 **Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click, but never moves or reschedules audio. Anything measured in beats or bars has to take `bpm` as an input.
 
 **Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them.
@@ -124,7 +126,8 @@ export const GainEffect = defineEffect({
 
 These were decided with the user. Keep them unless asked otherwise.
 
-- **Tempo and scale:** 30 to 300 whole BPM, starting at 120 and saved with the project. Always 4/4 at 48 px per second, so audio keeps its size and place when the tempo changes and isn't stretched to follow it. The timeline is at least 32 bars, always 8 bars past the last region, and always long enough for the loop.
+- **Tempo and scale:** 30 to 300 whole BPM, starting at 120 and saved with the project. Always 4/4. The timeline's scale is set by zoom, not tempo, so audio keeps its size and place when the tempo changes and isn't stretched to follow it. The timeline is at least 32 bars, always 8 bars past the last region, and always long enough for the loop.
+- **Zoom:** pinch on a trackpad (Ctrl+wheel in Chromium and Firefox, gesture events in Safari) to zoom the timeline horizontally, keeping the moment under the pointer in place. From 48 px per second by default it goes up to 480, and out until the whole timeline fills the view (never below 4). Bar numbers and grid lines thin out when they'd crowd. Zoom isn't saved.
 - **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
 - **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer (open by default) and the effects panel. Only one shows at a time: opening one closes the other, and clicking the open one's button hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. The mixer shrinks before the track lanes drop below 128 px.
@@ -214,4 +217,4 @@ Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no
 
 ## Not built yet
 
-Autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo, count-in, tempo automation, vertical zoom (track height), recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
