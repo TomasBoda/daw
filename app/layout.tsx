@@ -17,7 +17,7 @@ const numericFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-    title: "Nocturne",
+    title: "DAWTX | Music in your browser",
     description: "Make music in your browser.",
 };
 

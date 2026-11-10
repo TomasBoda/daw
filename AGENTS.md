@@ -57,7 +57,8 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/EffectView.tsx`    | Title bar and fixed-height body shared by windows and the effects panel  |
 | `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
 | `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
-| `screens/app/views/useTrackDrag.ts`   | Drag to reorder tracks, shared by the sidebar and the mixer              |
+| `screens/app/views/useReorderDrag.ts` | Drag to reorder a list: tracks and effects in the effects panel          |
+| `screens/app/views/useTrackDrag.ts`   | Track reordering on top of it, shared by the sidebar and the mixer       |
 | `screens/app/views/TrackControls.tsx` | Shared track menu, name, mute, solo, pan and volume controls             |
 
 ## Architecture
@@ -142,6 +143,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Track menu:** the ⋯ button on each track header (not the master) offers Import Audio File…, Duplicate Track and Delete Track. Duplicate adds "<name> copy" right below, selected, with the same colour, fader, pan, mute, solo and independent copies of its effects, but no regions. Delete Track works exactly like Backspace, through `requestTrackRemoval`.
 - **Track keys:** with a track selected, M toggles mute and S toggles solo, as in Logic. The master has no solo.
 - **Reordering tracks:** drag a track header in the sidebar up or down, or a channel strip in the mixer sideways, by its name or empty space (controls keep their own gestures). A violet line shows where it lands, near the ends the list scrolls, and Escape cancels. The lanes, mixer and sidebar follow one order, and the master stays last.
+- **Reordering effects:** in the effects panel, drag an effect by its title bar (the bypass and remove buttons keep their clicks) to change its place in the chain, with the same violet line, edge scrolling and Escape as tracks. The mixer's slots show the same order, and a drop in place changes nothing.
 - **Muted and soloed-out tracks** fade their regions (`isTrackSilenced`): a muted track, or any track that isn't soloed while another is.
 - **Selection:** single region and single track. Selecting a region also selects its track.
 - **Region waveforms** show the audio's real level, scaled by the track fader.

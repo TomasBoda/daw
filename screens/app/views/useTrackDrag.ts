@@ -1,12 +1,7 @@
 import { useDaw } from "@/hooks/useDaw";
 import type { Track } from "@/lib/daw/tracks";
-import { PointerEvent as ReactPointerEvent, useState } from "react";
-
-/** How far the pointer must travel before a press counts as a drag. */
-const DRAG_THRESHOLD = 4;
-/** Dragging this close to the list's visible ends scrolls it. */
-const AUTO_SCROLL_EDGE = 32;
-const AUTO_SCROLL_STEP = 12;
+import { PointerEvent as ReactPointerEvent } from "react";
+import { useReorderDrag } from "./useReorderDrag";
 
 export interface TrackDrag {
     trackId: string;
@@ -27,120 +22,36 @@ interface TrackDragOptions {
     coveredEnd?: number;
 }
 
-/** Controls keep their own gestures. Only names and empty space drag. */
-const isControl = (target: EventTarget | null) => {
-    const control =
-        target instanceof Element
-            ? target.closest("button, input, [role=slider], [data-slot=slider]")
-            : null;
-
-    return control !== null && !control.hasAttribute("data-track-name");
-};
-
-/**
- * Reorders tracks by dragging them along a list. It listens on the window
- * rather than capturing the pointer, so the drag follows the pointer anywhere
- * and a double-click on a name still renames. Escape cancels.
- */
+/** Reorders tracks laid out at a fixed size, as the sidebar and mixer are. */
 export const useTrackDrag = ({
-    axis,
     itemSize,
     getListStart,
-    getScroller,
-    coveredStart = 0,
-    coveredEnd = 0,
+    ...options
 }: TrackDragOptions) => {
     const { tracks, moveTrack } = useDaw();
-    const [drag, setDrag] = useState<TrackDrag | null>(null);
+    const { drag, startDrag } = useReorderDrag({
+        ...options,
+        getTargetIndex: (position) =>
+            // Anywhere before the master, which always stays last.
+            Math.min(
+                Math.max(Math.round((position - getListStart()) / itemSize), 0),
+                tracks.length - 1
+            ),
+        getIndicatorOffset: (targetIndex) => targetIndex * itemSize,
+        onDrop: moveTrack,
+    });
 
-    const getPosition = (event: PointerEvent | ReactPointerEvent) =>
-        axis === "y" ? event.clientY : event.clientX;
-
-    const getTargetIndex = (position: number) =>
-        // Anywhere before the master, which always stays last.
-        Math.min(
-            Math.max(Math.round((position - getListStart()) / itemSize), 0),
-            tracks.length - 1
-        );
-
-    const scrollNearEdges = (position: number) => {
-        const scroller = getScroller();
-
-        if (!scroller) {
-            return;
-        }
-
-        const rect = scroller.getBoundingClientRect();
-        const start = (axis === "y" ? rect.top : rect.left) + coveredStart;
-        const end = (axis === "y" ? rect.bottom : rect.right) - coveredEnd;
-        const step =
-            position < start + AUTO_SCROLL_EDGE
-                ? -AUTO_SCROLL_STEP
-                : position > end - AUTO_SCROLL_EDGE
-                  ? AUTO_SCROLL_STEP
-                  : 0;
-
-        if (axis === "y") {
-            scroller.scrollTop += step;
-        } else {
-            scroller.scrollLeft += step;
-        }
+    const trackDrag: TrackDrag | null = drag && {
+        trackId: drag.itemId,
+        targetIndex: drag.targetIndex,
     };
 
-    /** Call from the track's pointerdown. Ignores presses on controls. */
-    const startDrag = (event: ReactPointerEvent, track: Track) => {
-        if (event.button !== 0 || track.isMaster || isControl(event.target)) {
-            return;
-        }
-
-        const origin = getPosition(event);
-        let targetIndex: number | null = null;
-
-        const finish = (shouldMove: boolean) => {
-            window.removeEventListener("pointermove", handleMove);
-            window.removeEventListener("pointerup", handleUp);
-            window.removeEventListener("pointercancel", handleCancel);
-            window.removeEventListener("keydown", handleKeyDown, true);
-            document.body.style.cursor = "";
-
-            if (shouldMove && targetIndex !== null) {
-                moveTrack(track.id, targetIndex);
+    return {
+        drag: trackDrag,
+        startDrag: (event: ReactPointerEvent, track: Track) => {
+            if (!track.isMaster) {
+                startDrag(event, track.id);
             }
-
-            setDrag(null);
-        };
-
-        const handleMove = (moveEvent: PointerEvent) => {
-            const position = getPosition(moveEvent);
-
-            if (
-                targetIndex === null &&
-                Math.abs(position - origin) < DRAG_THRESHOLD
-            ) {
-                return;
-            }
-
-            document.body.style.cursor = "grabbing";
-            scrollNearEdges(position);
-            targetIndex = getTargetIndex(position);
-            setDrag({ trackId: track.id, targetIndex });
-        };
-
-        const handleUp = () => finish(true);
-        const handleCancel = () => finish(false);
-
-        const handleKeyDown = (keyEvent: KeyboardEvent) => {
-            if (keyEvent.key === "Escape" && targetIndex !== null) {
-                keyEvent.stopPropagation();
-                finish(false);
-            }
-        };
-
-        window.addEventListener("pointermove", handleMove);
-        window.addEventListener("pointerup", handleUp);
-        window.addEventListener("pointercancel", handleCancel);
-        window.addEventListener("keydown", handleKeyDown, true);
+        },
     };
-
-    return { drag, startDrag };
 };

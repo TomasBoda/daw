@@ -1006,7 +1006,22 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 );
                 closeEffectWindow(effectId);
             },
-            moveEffect: (trackId, effectId, toIndex) =>
+            moveEffect: (trackId, effectId, toIndex) => {
+                const effects =
+                    tracks.find(({ id }) => id === trackId)?.effects ?? [];
+                const fromIndex = effects.findIndex(
+                    ({ id }) => id === effectId
+                );
+
+                // Dropping an effect where it already is changes nothing.
+                if (
+                    fromIndex === -1 ||
+                    toIndex === fromIndex ||
+                    toIndex === fromIndex + 1
+                ) {
+                    return;
+                }
+
                 updateEffects(trackId, (effects) => {
                     const fromIndex = effects.findIndex(
                         ({ id }) => id === effectId
@@ -1022,7 +1037,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     );
 
                     return reordered;
-                }),
+                });
+            },
             setEffectValue: (trackId, effectId, param, value) =>
                 updateEffect(trackId, effectId, ({ values }) => ({
                     values: { ...values, [param]: value },
