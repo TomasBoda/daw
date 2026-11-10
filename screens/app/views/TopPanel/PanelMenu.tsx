@@ -1,7 +1,29 @@
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { useDaw } from "@/hooks/useDaw";
-import { Blocks, SlidersVertical } from "lucide-react";
+import { Blocks, Library, SlidersVertical } from "lucide-react";
+
+const LibraryPanelButton = () => {
+    const daw = useDaw();
+
+    return (
+        <Button
+            size="icon-sm"
+            variant="toggle"
+            className="size-7"
+            aria-label="Library"
+            aria-pressed={daw.isLibraryOpen}
+            title={
+                daw.isLibraryOpen
+                    ? "Hide the library (⌘L)"
+                    : "Show the library (⌘L)"
+            }
+            onClick={daw.toggleLibrary}
+        >
+            <Library />
+        </Button>
+    );
+};
 
 const MixerPanelButton = () => {
     const daw = useDaw();
@@ -45,10 +67,14 @@ const EffectsPanelButton = () => {
     );
 };
 
-/** Switches the area below the tracks between the mixer and effects panel. */
+/**
+ * Shows or hides the library beside the tracks, and switches the area below
+ * them between the mixer and effects panel.
+ */
 export const PanelMenu = () => {
     return (
         <Tray>
+            <LibraryPanelButton />
             <MixerPanelButton />
             <EffectsPanelButton />
         </Tray>

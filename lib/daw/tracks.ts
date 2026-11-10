@@ -71,7 +71,7 @@ const createTrack = (id: string, name: string): Track => ({
     isMaster: false,
 });
 
-/** Until the startup project has loaded, the song is just the master. */
+/** Until the last project or a new one has loaded, the song is just the master. */
 export const INITIAL_TRACKS: Track[] = [
     {
         ...createTrack(MASTER_TRACK_ID, "Master"),

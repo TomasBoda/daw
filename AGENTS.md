@@ -45,6 +45,10 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/project.ts`                          | The `.daw` project format: packing, reading and validating               |
 | `lib/daw/projectFiles.ts`                     | Pickers for projects and bounces, saving over a file, download fallback  |
 | `lib/daw/projectMemory.ts`                    | Remembers the open project's file handle in IndexedDB across reloads     |
+| `lib/daw/library/library.ts`                  | Library types, `defineLibraryCategory` and `loadLibrarySound`            |
+| `lib/daw/library/registry.ts`                 | `LIBRARY_CATEGORIES`, the categories the library lists                   |
+| `lib/daw/library/categories/*.ts`             | One file per category, its sounds in `public/library/<folder>`           |
+| `lib/daw/library/preview.ts`                  | Plays one library sound at a time, apart from the song                   |
 | `lib/daw/effects/effect.ts`                   | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`                 | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/EqGraph.tsx`                 | The EQ display both EQs share: response curve, spectrum, point overlay   |
@@ -56,6 +60,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/TopPanel/`                 | Control bar: menus, panel toggles, transport, display, status            |
 | `screens/app/views/TopPanel/GeneralMenu/`     | File, Edit and View menus, one file each                                 |
 | `screens/app/views/TopPanel/PositionDisplay/` | Bar, time, tempo field and signature readouts                            |
+| `screens/app/views/LibraryPanel/`             | The sound library: categories, sounds, preview and add                   |
 | `screens/app/views/SidebarPanel/`             | Track headers: the panel and one row per track                           |
 | `screens/app/views/TracksPanel/`              | Zoom, loop strip, ruler, playhead and its follower, region drag and trim |
 | `screens/app/views/MixerPanel.tsx`            | The mixer: a channel strip per track                                     |
@@ -99,7 +104,33 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click, but never moves or reschedules audio. Anything measured in beats or bars has to take `bpm` as an input.
 
-**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and the startup project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
+**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and reopening the last project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
+
+### Adding to the library
+
+To add sounds, put the files in a folder of `public/library` and list them in that folder's category file in `lib/daw/library/categories/`. To add a category, create one such file with `defineLibraryCategory` and add it to `LIBRARY_CATEGORIES` in `registry.ts`. Nothing else is needed.
+
+```ts
+export const Synths = defineLibraryCategory({
+    id: "synths",
+    name: "Synths",
+    icon: Piano,
+    folder: "synths",
+    sounds: [
+        {
+            file: "Warm Pad.wav",
+            name: "Warm Pad",
+            bpm: 90,
+            key: "A minor",
+            bars: 8,
+        },
+    ],
+});
+```
+
+- A sound's `id` is the category's id and its file, so it stays the same across reloads. Keep category ids stable for the same reason.
+- `loadLibrarySound` fetches each sound once and returns it as a `File` named after the sound, so adding it goes through the same `importAudio` path as a local file, the region takes the sound's name, and a saved project keeps the audio under that name. A source other than `public`, such as a server, only needs a different loader.
+- Previews go through `LibraryPreview`, which `DawEngine` owns, and the library reads which sound is playing through `useLibraryPreview` (`useSyncExternalStore`), like the playhead.
 
 ### Adding an effect
 
@@ -144,6 +175,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
 - **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer and the effects panel, as do Cmd+M and Cmd+E. Both start closed. Only one shows at a time: opening one closes the other, and the open one's button or shortcut hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. Both are `BOTTOM_PANEL_HEIGHT` (416 px) tall, so switching between them doesn't move the tracks, and both shrink to 288 px before the track lanes drop below 128 px. A shrunk effects panel scrolls its effects.
+- **Library:** the first button beside the File menu, View → Library or Cmd+L shows a panel left of the track headers that runs the full height, beside the mixer too. It starts closed and stays open alongside the bottom panels. Its left column lists categories, its right the chosen category's sounds, each with whichever of its tempo, key and length it has. Clicking a sound plays a preview from its start, replacing any other; its leading button plays or stops it, and a preview stops by itself at the end or when the library closes. Previews go straight to the speakers at −6 dB, like the metronome, so the transport, solo and master don't touch them, and they ignore the song's tempo. The + button adds the sound to the main selected track in the first free spot at or after the playhead, as an import does; it is disabled while the master is selected, and the footer names the track it adds to.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
 - **Pan:** a knob in each sidebar row and channel strip, from L100 to R100 and centred by default. Drag up or down (Shift for fine control), use the arrow keys, or double-click to centre. It is Web Audio's stereo panner, so a stereo track is balanced rather than collapsed. The master has no pan, and pan is saved with the project.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
@@ -177,9 +209,9 @@ These were decided with the user. Keep them unless asked otherwise.
     - a remembered file the page may still read (Chrome's "Allow on every visit") opens straight away;
     - otherwise the Reopen dialog asks first, as the browser only shows its permission prompt from a click. Reopen asks and opens the file; New Project, Escape or a refused prompt starts empty;
     - a file that was moved, deleted or can't be read starts a new, empty project, with a notice naming the file;
-    - "new" starts a new, empty project;
-    - nothing remembered (the first visit, or a browser without file handles, such as Firefox or Safari) opens the demo, `public/projects/HIP HOP _ MIX.daw` (`STARTUP_PROJECT_URL`), with no file handle, so its first Cmd+S asks where to save.
-- **While starting** the song is just the master, and if the demo fails the status shows an error. Unsaved changes are still lost on reload; only the file is reopened.
+    - "new", or nothing remembered (the first visit, or a browser without file handles, such as Firefox or Safari), starts a new, empty project;
+    - anything else that stops the last project loading also starts a new one. The app ships no demo project.
+- **While starting** the song is just the master. Only if even a new project can't start does the status show an error. Unsaved changes are still lost on reload; only the file is reopened.
 - **Unsaved changes:** File → New and Open ask first in a dialog styled like the others: Save (focused, so Enter saves), Cancel (Escape) and Don't Save on the left, as on macOS. Save carries on once the file is written; cancelling its picker keeps the question open. Open asks after picking, since the file picker must open straight from the click. Never use `window.confirm` or `alert`.
 - **New** (File → New, no shortcut, as browsers keep Cmd+N) starts "Untitled" with one empty Track 1, selected, and the master, at 120 BPM with no loop, no file handle and no unsaved changes.
 - **Opening** starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
@@ -248,4 +280,4 @@ Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no
 
 ## Not built yet
 
-Autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo, count-in, tempo automation, vertical zoom (track height), recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Dragging sounds from the library onto the timeline, searching the library, autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo, count-in, tempo automation, vertical zoom (track height), recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

@@ -6,8 +6,24 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
-import { Blocks, SlidersVertical } from "lucide-react";
+import { Blocks, Library, SlidersVertical } from "lucide-react";
 import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
+
+const LibraryPanelButton = () => {
+    const daw = useDaw();
+
+    return (
+        <DropdownMenuCheckboxItem
+            checked={daw.isLibraryOpen}
+            onCheckedChange={daw.toggleLibrary}
+            closeOnClick
+        >
+            <Library />
+            Library
+            <DropdownMenuShortcut>⌘L</DropdownMenuShortcut>
+        </DropdownMenuCheckboxItem>
+    );
+};
 
 const MixerPanelButton = () => {
     const daw = useDaw();
@@ -49,6 +65,7 @@ export const ViewMenu = () => (
         </DropdownMenuTrigger>
 
         <DropdownMenuContent className="w-52">
+            <LibraryPanelButton />
             <MixerPanelButton />
             <EffectsPanelButton />
         </DropdownMenuContent>

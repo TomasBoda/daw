@@ -4,6 +4,7 @@ import { useDaw } from "@/hooks/useDaw";
 import { useRef } from "react";
 import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows/EffectWindows";
+import { LibraryPanel } from "./views/LibraryPanel/LibraryPanel";
 import { MixerPanel } from "./views/MixerPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
 import { ReopenProjectDialog } from "./views/ReopenProjectDialog";
@@ -23,18 +24,25 @@ export const AppScreen = () => {
             <div className="flex h-full w-full flex-col">
                 <TopPanel />
 
-                <div
-                    ref={tracksScrollRef}
-                    className="min-h-32 w-full flex-1 overflow-auto"
-                >
-                    <div className="flex min-h-full w-max min-w-full">
-                        <SidebarPanel scrollRef={tracksScrollRef} />
-                        <TracksPanel scrollRef={tracksScrollRef} />
+                {/* The library runs the full height, beside the bottom panel too. */}
+                <div className="flex min-h-0 w-full flex-1">
+                    {daw.isLibraryOpen && <LibraryPanel />}
+
+                    <div className="flex min-w-0 flex-1 flex-col">
+                        <div
+                            ref={tracksScrollRef}
+                            className="min-h-32 w-full flex-1 overflow-auto"
+                        >
+                            <div className="flex min-h-full w-max min-w-full">
+                                <SidebarPanel scrollRef={tracksScrollRef} />
+                                <TracksPanel scrollRef={tracksScrollRef} />
+                            </div>
+                        </div>
+
+                        {daw.isMixerOpen && <MixerPanel />}
+                        {daw.isEffectsPanelOpen && <EffectsPanel />}
                     </div>
                 </div>
-
-                {daw.isMixerOpen && <MixerPanel />}
-                {daw.isEffectsPanelOpen && <EffectsPanel />}
             </div>
 
             <EffectWindows />

@@ -53,7 +53,7 @@ export const rememberProject = async (project: RememberedProject) => {
     }
 };
 
-/** Null when nothing was remembered, so the app opens its demo project. */
+/** Null when nothing was remembered, so the app starts a new project. */
 export const recallProject = async (): Promise<RememberedProject | null> => {
     try {
         return (

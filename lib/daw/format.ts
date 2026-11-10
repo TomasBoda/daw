@@ -82,3 +82,19 @@ export const formatMegabytes = (bytes: number) =>
 /** "1 region", "3 regions". */
 export const formatCount = (count: number, noun: string) =>
     `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+// Library
+
+/** "108 BPM · E minor · 4 bars", or whichever parts a sound has. */
+export const formatSoundDetails = ({
+    bpm,
+    key,
+    bars,
+}: {
+    bpm?: number;
+    key?: string;
+    bars?: number;
+}) =>
+    [bpm && `${bpm} BPM`, key, bars && formatCount(bars, "bar")]
+        .filter(Boolean)
+        .join(" · ");

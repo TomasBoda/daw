@@ -6,7 +6,7 @@
 
 // Tempo and grid
 
-/** The tempo the baked-in loops were made at, which new songs start on. */
+/** The tempo new songs start on. */
 export const DEFAULT_BPM = 120;
 export const MIN_BPM = 30;
 export const MAX_BPM = 300;
@@ -93,8 +93,6 @@ export const QUEUE_AHEAD_SECONDS = 0.15;
 // Projects and bouncing
 
 export const PROJECT_EXTENSION = ".daw";
-/** The project the app opens with, served from `public`. */
-export const STARTUP_PROJECT_URL = "/projects/HIP HOP _ MIX.daw";
 export const DEFAULT_PROJECT_NAME = "Untitled";
 
 export const BOUNCE_SAMPLE_RATES = [44100, 48000, 96000];

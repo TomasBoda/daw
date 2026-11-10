@@ -8,6 +8,7 @@ import {
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
 import { renderSong } from "./bounce";
+import { LibraryPreview } from "./library/preview";
 import { Metronome } from "./metronome";
 import type { Loop } from "./timeline";
 import type { EffectInstance, Region, RegionRange, Track } from "./tracks";
@@ -91,6 +92,8 @@ export class DawEngine {
     private queuedLoopStart: number | null = null;
     private queueTimer: number | null = null;
     private metronome = new Metronome();
+    /** Survives `unload`, as a preview has nothing to do with the song. */
+    private preview = new LibraryPreview();
     private transportState: TransportState = "stopped";
     private frame: number | null = null;
     private positionListeners = new Set<Listener>();
@@ -326,6 +329,14 @@ export class DawEngine {
     getTransportState = () => this.transportState;
 
     getWaveform = (audioId: string) => this.waveforms.get(audioId);
+
+    /** Plays a library sound on its own, replacing any other preview. */
+    previewSound = (soundId: string, loadFile: () => Promise<File>) =>
+        this.preview.play(soundId, loadFile);
+
+    stopPreview = this.preview.stop;
+    subscribePreview = this.preview.subscribe;
+    getPreview = this.preview.getState;
 
     getAudioFile = (audioId: string) => this.audioFiles.get(audioId);
 

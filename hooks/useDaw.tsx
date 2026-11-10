@@ -6,7 +6,6 @@ import {
     MAX_VOLUME_DB,
     MIN_VOLUME_DB,
     NORMALIZE_PEAK_DB,
-    STARTUP_PROJECT_URL,
 } from "@/lib/constants";
 import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
 import type { EffectProcessor } from "@/lib/daw/effects/effect";
@@ -20,7 +19,6 @@ import {
 import { recallProject, rememberProject } from "@/lib/daw/projectMemory";
 import {
     canAccessFile,
-    fetchProjectFile,
     getHandleProjectName,
     getPickedProjectName,
     pickProjectFile,
@@ -37,6 +35,8 @@ import {
     type RenderSpan,
 } from "@/lib/daw/bounce";
 import { formatCount } from "@/lib/daw/format";
+import { loadLibrarySound, type LibrarySound } from "@/lib/daw/library/library";
+import type { PreviewState } from "@/lib/daw/library/preview";
 import { findFreeStart, isRangeFree, splitRegion } from "@/lib/daw/regions";
 import { clampPan } from "@/lib/daw/mixer";
 import {
@@ -83,6 +83,9 @@ type DawContextType = {
     /** The panel that shows every effect of the selected track side by side. */
     isEffectsPanelOpen: boolean;
     toggleEffectsPanel: () => void;
+    /** The sound library, left of the track headers. */
+    isLibraryOpen: boolean;
+    toggleLibrary: () => void;
     status: DawStatus;
     /** A short-lived message about an action that could not be completed. */
     notice: string | null;
@@ -166,6 +169,14 @@ type DawContextType = {
      */
     importAudioFiles: (files: File[]) => Promise<void>;
     /**
+     * Adds a library sound to the main selected track, in the first free spot
+     * at or after the playhead.
+     */
+    addLibrarySound: (sound: LibrarySound) => Promise<void>;
+    /** Plays a library sound from its start, apart from the song. */
+    previewLibrarySound: (sound: LibrarySound) => void;
+    stopLibraryPreview: () => void;
+    /**
      * Moves regions together: `deltaSeconds` along the timeline and
      * `deltaLanes` tracks down. The caller has checked every spot is free.
      */
@@ -230,6 +241,8 @@ type DawContextType = {
     getWaveform: (audioId: string) => string | undefined;
     getEffectProcessor: (effectId: string) => EffectProcessor | undefined;
     getTrackLevel: (trackId: string) => number;
+    subscribeLibraryPreview: (listener: () => void) => () => void;
+    getLibraryPreview: () => PreviewState | null;
 };
 
 type BottomPanel = "mixer" | "effects";
@@ -281,6 +294,7 @@ const NOTICE_DURATION = 4000;
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
+const getServerLibraryPreview = () => null;
 
 /**
  * Moves (or with `isCopy` copies) regions by the same amounts. The regions keep
@@ -368,6 +382,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>(null);
     const isMixerOpen = bottomPanel === "mixer";
     const isEffectsPanelOpen = bottomPanel === "effects";
+    const [isLibraryOpen, setIsLibraryOpen] = useState(false);
     const [copiedRegion, setCopiedRegion] = useState<Region | null>(null);
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
@@ -554,6 +569,55 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
         },
         []
+    );
+
+    /**
+     * Puts audio on a track in the first free spot at or after the playhead,
+     * with the track's importing spinner showing until it has decoded.
+     */
+    const placeAudio = useCallback(
+        async (
+            trackId: string,
+            loadFile: () => Promise<File>,
+            failureNotice: string
+        ) => {
+            const audioId = createId("audio");
+            const regionId = createId("region");
+            const position = engine.getPosition();
+
+            setNotice(null);
+            updateTrack(trackId, () => ({ isImporting: true }));
+
+            try {
+                const file = await loadFile();
+                const duration = await engine.importAudio(audioId, file);
+
+                updateTrack(trackId, ({ regions }) => ({
+                    isImporting: false,
+                    regions: [
+                        ...regions,
+                        {
+                            id: regionId,
+                            audioId,
+                            name: getAudioName(file),
+                            startTime: findFreeStart(
+                                regions,
+                                position,
+                                duration
+                            ),
+                            audioOffset: 0,
+                            duration,
+                            audioDuration: duration,
+                        },
+                    ],
+                }));
+            } catch (error) {
+                console.warn("Failed to import audio", error);
+                updateTrack(trackId, () => ({ isImporting: false }));
+                setNotice(failureNotice);
+            }
+        },
+        [engine, updateTrack]
     );
 
     const updateEffects = useCallback(
@@ -1127,7 +1191,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         proceedPastUnsavedChanges("start a new project", startNewProject);
     }, [status, proceedPastUnsavedChanges, startNewProject]);
 
-    // Opens what was open before the reload, or the demo the first time.
+    // Opens what was open before the reload, or a new project.
     useEffect(() => {
         const controller = new AbortController();
         const { signal } = controller;
@@ -1137,33 +1201,39 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             signal.throwIfAborted();
 
-            if (remembered?.kind === "new") {
+            if (remembered?.kind !== "file") {
                 await replaceWithNewSong(signal);
-            } else if (remembered?.kind === "file") {
-                const canOpen = await canAccessFile(remembered.handle);
 
-                signal.throwIfAborted();
+                return;
+            }
 
-                if (canOpen) {
-                    await openRememberedFile(remembered.handle, signal);
-                } else {
-                    // Asking for the file again needs a click.
-                    setProjectToReopen(remembered.handle);
-                }
+            const canOpen = await canAccessFile(remembered.handle);
+
+            signal.throwIfAborted();
+
+            if (canOpen) {
+                await openRememberedFile(remembered.handle, signal);
             } else {
-                await loadProject(
-                    await fetchProjectFile(STARTUP_PROJECT_URL, signal),
-                    signal
-                );
+                // Asking for the file again needs a click.
+                setProjectToReopen(remembered.handle);
             }
         };
 
-        start().catch((error: unknown) => {
-            if (!signal.aborted) {
-                console.error("Failed to load the startup project", error);
-                setStatus("error");
-            }
-        });
+        start()
+            .catch(async (error: unknown) => {
+                if (signal.aborted) {
+                    return;
+                }
+
+                console.warn("Couldn't reopen the last project", error);
+                await replaceWithNewSong(signal);
+            })
+            .catch((error: unknown) => {
+                if (!signal.aborted) {
+                    console.error("Failed to start a new project", error);
+                    setStatus("error");
+                }
+            });
 
         return () => {
             controller.abort();
@@ -1276,6 +1346,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 } else if (key === "e") {
                     event.preventDefault();
                     toggleBottomPanel("effects");
+                } else if (key === "l") {
+                    // Also stops the browser from focusing its address bar.
+                    event.preventDefault();
+                    setIsLibraryOpen((current) => !current);
                 }
             } else if (key === "backspace" || key === "delete") {
                 if (deleteSelection()) {
@@ -1346,6 +1420,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             toggleMixer: () => toggleBottomPanel("mixer"),
             isEffectsPanelOpen,
             toggleEffectsPanel: () => toggleBottomPanel("effects"),
+            isLibraryOpen,
+            toggleLibrary: () => setIsLibraryOpen((current) => !current),
             status,
             notice,
             projectName,
@@ -1473,42 +1549,42 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 ]);
                 setSelection(selectOnly(id, null));
             },
-            importAudio: async (trackId, file) => {
-                const audioId = createId("audio");
-                const regionId = createId("region");
-                const position = engine.getPosition();
+            importAudio: (trackId, file) =>
+                placeAudio(
+                    trackId,
+                    async () => file,
+                    `Couldn't read "${file.name}" as audio`
+                ),
+            addLibrarySound: async (sound) => {
+                const track = tracks.find(({ id }) => id === selection.trackId);
 
-                setNotice(null);
-                updateTrack(trackId, () => ({ isImporting: true }));
+                if (!track) {
+                    setNotice("Select a track to add the sound to");
 
-                try {
-                    const duration = await engine.importAudio(audioId, file);
-
-                    updateTrack(trackId, ({ regions }) => ({
-                        isImporting: false,
-                        regions: [
-                            ...regions,
-                            {
-                                id: regionId,
-                                audioId,
-                                name: getAudioName(file),
-                                startTime: findFreeStart(
-                                    regions,
-                                    position,
-                                    duration
-                                ),
-                                audioOffset: 0,
-                                duration,
-                                audioDuration: duration,
-                            },
-                        ],
-                    }));
-                } catch (error) {
-                    console.warn("Failed to import audio", error);
-                    updateTrack(trackId, () => ({ isImporting: false }));
-                    setNotice(`Couldn't read "${file.name}" as audio`);
+                    return;
                 }
+
+                if (track.isMaster) {
+                    setNotice("Regions can't be placed on the master track");
+
+                    return;
+                }
+
+                await placeAudio(
+                    track.id,
+                    () => loadLibrarySound(sound),
+                    `Couldn't load "${sound.name}"`
+                );
             },
+            previewLibrarySound: (sound) => {
+                engine
+                    .previewSound(sound.id, () => loadLibrarySound(sound))
+                    .catch((error) => {
+                        console.warn("Failed to preview sound", error);
+                        setNotice(`Couldn't play "${sound.name}"`);
+                    });
+            },
+            stopLibraryPreview: engine.stopPreview,
             importAudioFiles: async (files) => {
                 if (files.length === 0) {
                     return;
@@ -1889,6 +1965,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             getWaveform: engine.getWaveform,
             getEffectProcessor: engine.getEffectProcessor,
             getTrackLevel: engine.getTrackLevel,
+            subscribeLibraryPreview: engine.subscribePreview,
+            getLibraryPreview: engine.getPreview,
         };
     }, [
         engine,
@@ -1905,6 +1983,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isMetronomeOn,
         isMixerOpen,
         isEffectsPanelOpen,
+        isLibraryOpen,
         status,
         notice,
         projectName,
@@ -1930,6 +2009,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         loop,
         transportState,
         updateTrack,
+        placeAudio,
         updateEffects,
         updateEffect,
         openEffectWindow,
@@ -1968,5 +2048,19 @@ export const usePlayhead = () => {
         subscribePlayhead,
         getPlayhead,
         getServerPlayhead
+    );
+};
+
+/**
+ * The library sound being previewed, if any. Separate from `useDaw`, so only
+ * the library re-renders when a preview starts or ends.
+ */
+export const useLibraryPreview = () => {
+    const { subscribeLibraryPreview, getLibraryPreview } = useDaw();
+
+    return useSyncExternalStore(
+        subscribeLibraryPreview,
+        getLibraryPreview,
+        getServerLibraryPreview
     );
 };
