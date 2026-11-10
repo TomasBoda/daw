@@ -2,12 +2,20 @@ import { useDaw } from "@/hooks/useDaw";
 import { DEFAULT_PIXELS_PER_SECOND, SIDEBAR_WIDTH } from "@/lib/constants";
 import { clampPixelsPerSecond } from "@/lib/daw/timeline";
 import { cn } from "@/lib/utils";
-import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+    RefObject,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { getGridStyle } from "./grid";
 import { LoopBar } from "./LoopBar";
 import { Playhead } from "./Playhead";
 import { PlayheadFollower } from "./PlayheadFollower";
 import { RegionClip } from "./RegionClip";
+import { RegionGestureContext, type RegionGesture } from "./RegionGesture";
 import { ScaleContext } from "./ScaleContext";
 import { TimelineRuler } from "./TimelineRuler";
 
@@ -31,6 +39,13 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
     } = useDaw();
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
         DEFAULT_PIXELS_PER_SECOND
+    );
+    const [regionGesture, setRegionGesture] = useState<RegionGesture | null>(
+        null
+    );
+    const regionGestureValue = useMemo(
+        () => ({ gesture: regionGesture, setGesture: setRegionGesture }),
+        [regionGesture]
     );
     // Pinch events arrive faster than renders, so each one builds on this.
     const zoomRef = useRef(DEFAULT_PIXELS_PER_SECOND);
@@ -134,53 +149,58 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
 
     return (
         <ScaleContext.Provider value={pixelsPerSecond}>
-            <div
-                className="flex shrink-0 flex-col"
-                style={{ width: timelineSeconds * pixelsPerSecond }}
-            >
-                <LoopBar />
-                <TimelineRuler />
-
+            <RegionGestureContext.Provider value={regionGestureValue}>
                 <div
-                    className="relative flex-1 bg-background"
-                    style={getGridStyle(bpm, pixelsPerSecond)}
+                    className="flex shrink-0 flex-col"
+                    style={{ width: timelineSeconds * pixelsPerSecond }}
                 >
-                    {loop && (
-                        <div
-                            aria-hidden
-                            className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
-                            style={{
-                                left: loop.start * pixelsPerSecond,
-                                width:
-                                    (loop.end - loop.start) * pixelsPerSecond,
-                            }}
-                        />
-                    )}
-                    {tracks.map((track) => (
-                        <div
-                            key={track.id}
-                            className={cn(
-                                "relative h-20 border-b border-white/5",
-                                selectedTrackIds.includes(track.id) &&
-                                    "bg-white/2.5"
-                            )}
-                            onPointerDown={() => selectRegion(track.id, null)}
-                        >
-                            {track.regions.map((region) => (
-                                <RegionClip
-                                    key={region.id}
-                                    track={track}
-                                    region={region}
-                                />
-                            ))}
-                        </div>
-                    ))}
+                    <LoopBar />
+                    <TimelineRuler />
 
-                    <Playhead />
+                    <div
+                        className="relative flex-1 bg-background"
+                        style={getGridStyle(bpm, pixelsPerSecond)}
+                    >
+                        {loop && (
+                            <div
+                                aria-hidden
+                                className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
+                                style={{
+                                    left: loop.start * pixelsPerSecond,
+                                    width:
+                                        (loop.end - loop.start) *
+                                        pixelsPerSecond,
+                                }}
+                            />
+                        )}
+                        {tracks.map((track) => (
+                            <div
+                                key={track.id}
+                                className={cn(
+                                    "relative h-20 border-b border-white/5",
+                                    selectedTrackIds.includes(track.id) &&
+                                        "bg-white/2.5"
+                                )}
+                                onPointerDown={() =>
+                                    selectRegion(track.id, null)
+                                }
+                            >
+                                {track.regions.map((region) => (
+                                    <RegionClip
+                                        key={region.id}
+                                        track={track}
+                                        region={region}
+                                    />
+                                ))}
+                            </div>
+                        ))}
+
+                        <Playhead />
+                    </div>
                 </div>
-            </div>
 
-            <PlayheadFollower scrollRef={scrollRef} />
+                <PlayheadFollower scrollRef={scrollRef} />
+            </RegionGestureContext.Provider>
         </ScaleContext.Provider>
     );
 };

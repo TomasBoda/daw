@@ -32,6 +32,7 @@ import {
     type BounceSettings,
     type RenderSpan,
 } from "@/lib/daw/bounce";
+import { formatCount } from "@/lib/daw/format";
 import { findFreeStart, isRangeFree, splitRegion } from "@/lib/daw/regions";
 import { clampPan } from "@/lib/daw/mixer";
 import {
@@ -115,7 +116,10 @@ type DawContextType = {
     selectedTrackId: string | null;
     /** Every selected track, the main one included. */
     selectedTrackIds: string[];
+    /** The main selected region: the one copy and split use. */
     selectedRegionId: string | null;
+    /** Every selected region, the main one included. */
+    selectedRegionIds: string[];
     /** Open effect windows, from the back of the stack to the front. */
     openEffectIds: string[];
     /** The section that repeats during playback, if there is one. */
@@ -149,16 +153,33 @@ type DawContextType = {
      * its audio at the playhead. Tracks whose file can't be read go again.
      */
     importAudioFiles: (files: File[]) => Promise<void>;
-    moveRegion: (
-        regionId: string,
-        toTrackId: string,
-        startTime: number
+    /**
+     * Moves regions together: `deltaSeconds` along the timeline and
+     * `deltaLanes` tracks down. The caller has checked every spot is free.
+     */
+    moveRegions: (
+        regionIds: string[],
+        deltaSeconds: number,
+        deltaLanes: number
     ) => void;
-    copyRegion: (source: Region, toTrackId: string, startTime: number) => void;
-    trimRegion: (trackId: string, regionId: string, range: RegionRange) => void;
+    /** Copies regions with the same offsets, and selects the copies. */
+    copyRegions: (
+        regionIds: string[],
+        deltaSeconds: number,
+        deltaLanes: number
+    ) => void;
+    trimRegions: (ranges: Map<string, RegionRange>) => void;
     /** See `TrackSelectMode`. Defaults to selecting only this track. */
     selectTrack: (trackId: string, mode?: TrackSelectMode) => void;
-    selectRegion: (trackId: string, regionId: string | null) => void;
+    /**
+     * Selects a region alone, or with "toggle" adds it to the selected regions
+     * or takes it out, as Cmd+click does. Null selects just the track.
+     */
+    selectRegion: (
+        trackId: string,
+        regionId: string | null,
+        mode?: "only" | "toggle"
+    ) => void;
     setTrackVolume: (id: string, volume: number) => void;
     setTrackColor: (id: string, color: string) => void;
     /** Out-of-range values move to the nearest side. */
@@ -209,13 +230,20 @@ interface Selection {
     /** When set, this region is always on the main selected track. */
     regionId: string | null;
     trackIds: string[];
+    /** The selected regions, which may be on any tracks. */
+    regionIds: string[];
 }
 
 /** Selects one track alone, and optionally one of its regions. */
 const selectOnly = (
     trackId: string | null,
     regionId: string | null = null
-): Selection => ({ trackId, regionId, trackIds: trackId ? [trackId] : [] });
+): Selection => ({
+    trackId,
+    regionId,
+    trackIds: trackId ? [trackId] : [],
+    regionIds: regionId ? [regionId] : [],
+});
 
 const DawContext = createContext<DawContextType | undefined>(undefined);
 
@@ -233,6 +261,62 @@ const NOTICE_DURATION = 4000;
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
+
+/**
+ * Moves (or with `isCopy` copies) regions by the same amounts. The regions keep
+ * their order on each track, and tracks they don't touch are left as they are.
+ */
+const shiftRegions = (
+    tracks: Track[],
+    regionIds: Set<string>,
+    deltaSeconds: number,
+    deltaLanes: number,
+    isCopy: boolean,
+    copyIds?: Map<string, string>
+) => {
+    const arriving = new Map<number, Region[]>();
+
+    tracks.forEach((track, index) => {
+        for (const region of track.regions) {
+            if (regionIds.has(region.id)) {
+                const shifted = {
+                    ...region,
+                    id: copyIds?.get(region.id) ?? region.id,
+                    startTime: region.startTime + deltaSeconds,
+                };
+
+                arriving.set(index + deltaLanes, [
+                    ...(arriving.get(index + deltaLanes) ?? []),
+                    shifted,
+                ]);
+            }
+        }
+    });
+
+    return tracks.map((track, index) => {
+        const staying = isCopy
+            ? track.regions
+            : track.regions.filter(({ id }) => !regionIds.has(id));
+        const added = arriving.get(index) ?? [];
+
+        return staying.length === track.regions.length && added.length === 0
+            ? track
+            : { ...track, regions: [...staying, ...added] };
+    });
+};
+
+/** The track a region lands on, `deltaLanes` tracks from where it is now. */
+const getShiftedTrackId = (
+    tracks: Track[],
+    regionId: string | null,
+    deltaLanes: number
+) => {
+    const index = tracks.findIndex(({ regions }) =>
+        regions.some(({ id }) => id === regionId)
+    );
+
+    return index === -1 ? null : (tracks[index + deltaLanes]?.id ?? null);
+};
 
 /** A region or track named after its file, without the extension. */
 const getAudioName = (file: File) => file.name.replace(/\.[^.]+$/, "");
@@ -595,65 +679,118 @@ export const DawProvider = ({ children }: DawProviderProps) => {
      * anything was selected.
      */
     const deleteSelection = useCallback(() => {
-        const { trackId, regionId } = selection;
-        const track = tracks.find(({ id }) => id === trackId);
+        const track = tracks.find(({ id }) => id === selection.trackId);
 
         if (!track) {
             return false;
         }
 
-        if (regionId) {
-            updateTrack(track.id, ({ regions }) => ({
-                regions: regions.filter(({ id }) => id !== regionId),
-            }));
+        if (selection.regionIds.length > 0) {
+            const regionIds = new Set(selection.regionIds);
+
+            setTracks((current) =>
+                current.map((each) =>
+                    each.regions.some(({ id }) => regionIds.has(id))
+                        ? {
+                              ...each,
+                              regions: each.regions.filter(
+                                  ({ id }) => !regionIds.has(id)
+                              ),
+                          }
+                        : each
+                )
+            );
             setSelection(selectOnly(track.id, null));
         } else {
             requestTrackRemoval(track.id);
         }
 
         return true;
-    }, [tracks, selection, updateTrack, requestTrackRemoval]);
+    }, [tracks, selection, requestTrackRemoval]);
 
-    /** Logic's Split at Playhead, which leaves the right half selected. */
+    /**
+     * Logic's Split at Playhead, for every selected region the playhead
+     * crosses. The right halves are left selected.
+     */
     const splitSelectedRegion = useCallback(() => {
-        const track = tracks.find(({ id }) => id === selection.trackId);
-        const region = track?.regions.find(
-            ({ id }) => id === selection.regionId
+        const selected = tracks.flatMap((track) =>
+            track.regions
+                .filter(({ id }) => selection.regionIds.includes(id))
+                .map((region) => ({ track, region }))
         );
 
-        if (!track || !region) {
+        if (selected.length === 0) {
             setNotice("Select a region to split it");
 
             return;
         }
 
         const time = engine.getPosition();
+        const crossed = selected.filter(
+            ({ region }) =>
+                time > region.startTime &&
+                time < region.startTime + region.duration
+        );
 
-        if (
-            time <= region.startTime ||
-            time >= region.startTime + region.duration
-        ) {
-            setNotice("Move the playhead over the region to split it");
-
-            return;
-        }
-
-        const halves = splitRegion(region, time, createId("region"));
-
-        if (!halves) {
-            setNotice("Too close to the region's edge to split");
+        if (crossed.length === 0) {
+            setNotice(
+                selected.length === 1
+                    ? "Move the playhead over the region to split it"
+                    : "Move the playhead over a selected region to split it"
+            );
 
             return;
         }
 
-        updateTrack(track.id, ({ regions }) => ({
-            regions: regions.flatMap((candidate) =>
-                candidate.id === region.id ? halves : [candidate]
-            ),
-        }));
-        setSelection(selectOnly(track.id, halves[1].id));
-        setNotice(null);
-    }, [engine, tracks, selection, updateTrack]);
+        const splits = crossed.flatMap(({ track, region }) => {
+            const halves = splitRegion(region, time, createId("region"));
+
+            return halves ? [{ trackId: track.id, region, halves }] : [];
+        });
+        const tooClose = crossed.length - splits.length;
+
+        if (splits.length === 0) {
+            setNotice(
+                tooClose === 1
+                    ? "Too close to the region's edge to split"
+                    : "Too close to the regions' edges to split"
+            );
+
+            return;
+        }
+
+        const halvesById = new Map(
+            splits.map(({ region, halves }) => [region.id, halves])
+        );
+        const mainSplit =
+            splits.find(({ region }) => region.id === selection.regionId) ??
+            splits[splits.length - 1];
+
+        setTracks((current) =>
+            current.map((track) =>
+                track.regions.some(({ id }) => halvesById.has(id))
+                    ? {
+                          ...track,
+                          regions: track.regions.flatMap(
+                              (candidate) =>
+                                  halvesById.get(candidate.id) ?? [candidate]
+                          ),
+                      }
+                    : track
+            )
+        );
+        setSelection({
+            trackId: mainSplit.trackId,
+            regionId: mainSplit.halves[1].id,
+            trackIds: [mainSplit.trackId],
+            regionIds: splits.map(({ halves }) => halves[1].id),
+        });
+        setNotice(
+            tooClose === 0
+                ? null
+                : `Couldn't split ${formatCount(tooClose, "region")}: too close to the edge`
+        );
+    }, [engine, tracks, selection]);
 
     /** Resolves with whether the project was saved, not cancelled or failed. */
     const saveTo = useCallback(
@@ -1146,6 +1283,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             selectedTrackId: selection.trackId,
             selectedTrackIds: selection.trackIds,
             selectedRegionId: selection.regionId,
+            selectedRegionIds: selection.regionIds,
             openEffectIds,
             loop,
             setLoop,
@@ -1328,41 +1466,81 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         : `Couldn't read ${failed.length} of the files as audio`
                 );
             },
-            moveRegion: (regionId, toTrackId, startTime) => {
-                setTracks((current) => {
-                    const moved = current
-                        .flatMap(({ regions }) => regions)
-                        .find(({ id }) => id === regionId);
+            moveRegions: (regionIds, deltaSeconds, deltaLanes) => {
+                const ids = new Set(regionIds);
 
-                    if (!moved) {
-                        return current;
-                    }
+                setTracks((current) =>
+                    shiftRegions(current, ids, deltaSeconds, deltaLanes, false)
+                );
+                setSelection((current) => {
+                    const toTrackId = getShiftedTrackId(
+                        tracks,
+                        current.regionId,
+                        deltaLanes
+                    );
 
-                    return current.map((track) => {
-                        const regions = track.regions.filter(
-                            ({ id }) => id !== regionId
-                        );
-
-                        return {
-                            ...track,
-                            regions:
-                                track.id === toTrackId
-                                    ? [...regions, { ...moved, startTime }]
-                                    : regions,
-                        };
-                    });
+                    return toTrackId
+                        ? {
+                              ...current,
+                              trackId: toTrackId,
+                              trackIds: [toTrackId],
+                          }
+                        : current;
                 });
-                setSelection(selectOnly(toTrackId, regionId));
             },
-            copyRegion,
-            trimRegion: (trackId, regionId, range) =>
-                updateTrack(trackId, ({ regions }) => ({
-                    regions: regions.map((region) =>
-                        region.id === regionId
-                            ? { ...region, ...range }
-                            : region
-                    ),
-                })),
+            copyRegions: (regionIds, deltaSeconds, deltaLanes) => {
+                const ids = new Set(regionIds);
+                const copyIds = new Map(
+                    regionIds.map((id) => [id, createId("region")])
+                );
+
+                setTracks((current) =>
+                    shiftRegions(
+                        current,
+                        ids,
+                        deltaSeconds,
+                        deltaLanes,
+                        true,
+                        copyIds
+                    )
+                );
+                setSelection((current) => {
+                    const toTrackId = getShiftedTrackId(
+                        tracks,
+                        current.regionId,
+                        deltaLanes
+                    );
+                    const mainCopy = current.regionId
+                        ? copyIds.get(current.regionId)
+                        : undefined;
+
+                    return toTrackId && mainCopy
+                        ? {
+                              trackId: toTrackId,
+                              regionId: mainCopy,
+                              trackIds: [toTrackId],
+                              regionIds: [...copyIds.values()],
+                          }
+                        : current;
+                });
+            },
+            trimRegions: (ranges) =>
+                setTracks((current) =>
+                    current.map((track) =>
+                        track.regions.some(({ id }) => ranges.has(id))
+                            ? {
+                                  ...track,
+                                  regions: track.regions.map((region) => {
+                                      const range = ranges.get(region.id);
+
+                                      return range
+                                          ? { ...region, ...range }
+                                          : region;
+                                  }),
+                              }
+                            : track
+                    )
+                ),
             selectTrack: (trackId, mode = "only") =>
                 setSelection((current) => {
                     const isSelected = current.trackIds.includes(trackId);
@@ -1370,7 +1548,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     if (mode === "keep" && isSelected) {
                         return current.trackId === trackId
                             ? current
-                            : { ...current, trackId, regionId: null };
+                            : {
+                                  ...current,
+                                  trackId,
+                                  regionId: null,
+                                  regionIds: [],
+                              };
                     }
 
                     if (mode === "toggle" && isSelected) {
@@ -1388,6 +1571,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                   trackId: trackIds[trackIds.length - 1],
                                   regionId: null,
                                   trackIds,
+                                  regionIds: [],
                               }
                             : { ...current, trackIds };
                     }
@@ -1397,6 +1581,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             trackId,
                             regionId: null,
                             trackIds: [...current.trackIds, trackId],
+                            regionIds: [],
                         };
                     }
 
@@ -1406,8 +1591,43 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         ? current
                         : selectOnly(trackId);
                 }),
-            selectRegion: (trackId, regionId) =>
-                setSelection(selectOnly(trackId, regionId)),
+            selectRegion: (trackId, regionId, mode = "only") =>
+                setSelection((current) => {
+                    if (mode !== "toggle" || !regionId) {
+                        return selectOnly(trackId, regionId);
+                    }
+
+                    if (!current.regionIds.includes(regionId)) {
+                        return {
+                            trackId,
+                            regionId,
+                            trackIds: [trackId],
+                            regionIds: [...current.regionIds, regionId],
+                        };
+                    }
+
+                    const regionIds = current.regionIds.filter(
+                        (id) => id !== regionId
+                    );
+
+                    if (current.regionId !== regionId) {
+                        return { ...current, regionIds };
+                    }
+
+                    // The last one added becomes the main region instead.
+                    const main = regionIds[regionIds.length - 1] ?? null;
+                    const mainTrackId =
+                        tracks.find(({ regions }) =>
+                            regions.some(({ id }) => id === main)
+                        )?.id ?? trackId;
+
+                    return {
+                        trackId: mainTrackId,
+                        regionId: main,
+                        trackIds: [mainTrackId],
+                        regionIds,
+                    };
+                }),
             setTrackVolume,
             setTrackColor,
             setTrackPan,
@@ -1570,7 +1790,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         updateEffect,
         openEffectWindow,
         closeEffectWindow,
-        copyRegion,
         copiedRegion,
         copySelectedRegion,
         pasteAtPlayhead,

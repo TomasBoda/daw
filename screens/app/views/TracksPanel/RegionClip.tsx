@@ -2,13 +2,15 @@ import { useDaw } from "@/hooks/useDaw";
 import { DRAG_THRESHOLD, TRACK_HEIGHT } from "@/lib/constants";
 import {
     findNearestFreeStart,
+    isRangeFree,
     trimRegionEnd,
     trimRegionStart,
 } from "@/lib/daw/regions";
 import type { Region, RegionRange, Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
-import { PointerEvent, useRef, useState } from "react";
+import { PointerEvent, useRef } from "react";
 import { RegionBlock } from "./RegionBlock";
+import { useRegionGesture } from "./RegionGesture";
 import { usePixelsPerSecond } from "./ScaleContext";
 import { TrimHandle, type TrimEdge } from "./TrimHandle";
 import { useSnap } from "./useSnap";
@@ -25,42 +27,79 @@ interface RegionClipProps {
     region: Region;
 }
 
-interface RegionDrag {
-    trackId: string;
-    startTime: number;
-    isCopy: boolean;
+interface PlacedRegion {
+    region: Region;
+    track: Track;
+    trackIndex: number;
 }
 
-interface RegionTrim {
-    edge: TrimEdge;
-    range: RegionRange;
+interface Press {
+    x: number;
+    y: number;
+    /**
+     * A plain press on a region already among several selected keeps them all
+     * for a drag. Released without moving, it selects just this region.
+     */
+    selectsAloneOnClick: boolean;
 }
 
-/** A region on its lane: drag to move, Alt-drag to copy, edges to trim. */
+const getRange = ({ startTime, audioOffset, duration }: Region) => ({
+    startTime,
+    audioOffset,
+    duration,
+});
+
+/**
+ * A region on its lane: drag to move, Alt-drag to copy, edges to trim, and
+ * Cmd+click to add it to the selection or take it out. Selected regions move,
+ * copy and trim together.
+ */
 export const RegionClip = ({ track, region }: RegionClipProps) => {
     const {
         tracks,
         timelineSeconds,
-        selectedRegionId,
-        moveRegion,
-        copyRegion,
-        trimRegion,
+        selectedRegionIds,
+        moveRegions,
+        copyRegions,
+        trimRegions,
         selectRegion,
     } = useDaw();
+    const { gesture, setGesture } = useRegionGesture();
     const snap = useSnap();
     const pixelsPerSecond = usePixelsPerSecond();
-    const [drag, setDrag] = useState<RegionDrag | null>(null);
-    const [trim, setTrim] = useState<RegionTrim | null>(null);
-    const dragOrigin = useRef({ x: 0, y: 0 });
-    const shownRegion = trim ? { ...region, ...trim.range } : region;
-    const startTime = drag?.startTime ?? shownRegion.startTime;
+    // Only set on the clip that was pressed, which drives the gesture.
+    const press = useRef<Press | null>(null);
+
+    const ownGesture = gesture?.regionIds.includes(region.id) ? gesture : null;
+    const move = ownGesture?.kind === "move" ? ownGesture : null;
+    const trim = ownGesture?.kind === "trim" ? ownGesture : null;
+    const shownRegion = trim
+        ? { ...region, ...trim.ranges.get(region.id) }
+        : region;
     const trackIndex = tracks.indexOf(track);
-    const dragTrack = tracks.find(({ id }) => id === drag?.trackId) ?? track;
-    const laneOffset = (tracks.indexOf(dragTrack) - trackIndex) * TRACK_HEIGHT;
-    const isCopying = drag?.isCopy === true;
+    const dragTrack = move
+        ? (tracks[trackIndex + move.deltaLanes] ?? track)
+        : track;
+    // From the trimmed range, so a start trim moves the region as it's dragged.
+    const startTime = shownRegion.startTime + (move?.deltaSeconds ?? 0);
+    const laneOffset = (move?.deltaLanes ?? 0) * TRACK_HEIGHT;
+    const isCopying = move?.isCopy === true;
     const hasLeftOrigin =
-        drag !== null &&
-        (drag.trackId !== track.id || drag.startTime !== region.startTime);
+        move !== null && (move.deltaSeconds !== 0 || move.deltaLanes !== 0);
+
+    /** The regions with these IDs that still exist, and where each one is. */
+    const locate = (regionIds: string[]): PlacedRegion[] =>
+        regionIds.flatMap((id) => {
+            for (const [index, each] of tracks.entries()) {
+                const found = each.regions.find((other) => other.id === id);
+
+                if (found) {
+                    return [{ region: found, track: each, trackIndex: index }];
+                }
+            }
+
+            return [];
+        });
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         // Otherwise the lane underneath would clear the selection.
@@ -70,124 +109,258 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
             return;
         }
 
+        const isSelected = selectedRegionIds.includes(region.id);
+        let regionIds: string[];
+
+        if (event.metaKey || event.ctrlKey) {
+            selectRegion(track.id, region.id, "toggle");
+
+            // Taken out of the selection, so there's nothing to drag.
+            if (isSelected) {
+                return;
+            }
+
+            regionIds = [...selectedRegionIds, region.id];
+        } else if (isSelected && selectedRegionIds.length > 1) {
+            regionIds = selectedRegionIds;
+        } else {
+            selectRegion(track.id, region.id);
+            regionIds = [region.id];
+        }
+
         event.currentTarget.setPointerCapture(event.pointerId);
-        dragOrigin.current = { x: event.clientX, y: event.clientY };
-        selectRegion(track.id, region.id);
+        press.current = {
+            x: event.clientX,
+            y: event.clientY,
+            selectsAloneOnClick:
+                !event.metaKey && !event.ctrlKey && regionIds.length > 1,
+        };
 
         const edge = (event.target as HTMLElement).dataset.trimEdge as
             TrimEdge | undefined;
 
         if (edge && !event.altKey) {
-            const { startTime, audioOffset, duration } = region;
-
-            setTrim({ edge, range: { startTime, audioOffset, duration } });
+            setGesture({
+                kind: "trim",
+                regionIds,
+                edge,
+                ranges: new Map(
+                    locate(regionIds).map((placed) => [
+                        placed.region.id,
+                        getRange(placed.region),
+                    ])
+                ),
+            });
 
             return;
         }
 
-        setDrag({
-            trackId: track.id,
-            startTime: region.startTime,
+        setGesture({
+            kind: "move",
+            regionIds,
+            deltaSeconds: 0,
+            deltaLanes: 0,
             isCopy: event.altKey,
         });
     };
 
-    const handleTrimMove = (
+    /**
+     * Moves the same edge of every region by the same time: the pressed
+     * region's edge snaps, and the others follow it by that amount. Each still
+     * stops at its own audio's bounds, the minimum length and its neighbours.
+     */
+    const getTrimmedRanges = (
         event: PointerEvent<HTMLDivElement>,
-        edge: TrimEdge
+        regionIds: string[],
+        edge: TrimEdge,
+        deltaSeconds: number
     ) => {
-        const deltaSeconds =
-            (event.clientX - dragOrigin.current.x) / pixelsPerSecond;
-        const others = track.regions.filter(({ id }) => id !== region.id);
-        const range =
+        const pressedEdge =
             edge === "start"
-                ? trimRegionStart(
-                      region,
-                      others,
-                      snap(region.startTime + deltaSeconds, event)
-                  )
-                : trimRegionEnd(
-                      region,
-                      others,
-                      snap(
-                          region.startTime + region.duration + deltaSeconds,
-                          event
-                      )
-                  );
+                ? region.startTime
+                : region.startTime + region.duration;
+        const shift = snap(pressedEdge + deltaSeconds, event) - pressedEdge;
 
-        setTrim({ edge, range });
+        return new Map<string, RegionRange>(
+            locate(regionIds).map(({ region: each, track: owner }) => {
+                const others = owner.regions.filter(({ id }) => id !== each.id);
+
+                return [
+                    each.id,
+                    edge === "start"
+                        ? trimRegionStart(each, others, each.startTime + shift)
+                        : trimRegionEnd(
+                              each,
+                              others,
+                              each.startTime + each.duration + shift
+                          ),
+                ];
+            })
+        );
+    };
+
+    /**
+     * A lone region lands in the nearest free spot, as before. A group moves
+     * by the dragged region's snapped offset, but only while every region
+     * fits, and otherwise stays where it last fitted.
+     */
+    const getMove = (
+        event: PointerEvent<HTMLDivElement>,
+        placed: PlacedRegion[],
+        isCopy: boolean,
+        deltaX: number,
+        deltaY: number
+    ) => {
+        const wantedLanes = Math.round(deltaY / TRACK_HEIGHT);
+        const wantedStart = snap(
+            region.startTime + deltaX / pixelsPerSecond,
+            event
+        );
+        // The master is always last and can't hold regions.
+        const lastLane = tracks.length - 2;
+
+        if (placed.length === 1) {
+            const targetIndex = Math.min(
+                Math.max(trackIndex + wantedLanes, 0),
+                lastLane
+            );
+            const targetTrack = tracks[targetIndex];
+            const nearestStart = findNearestFreeStart(
+                isCopy
+                    ? targetTrack.regions
+                    : targetTrack.regions.filter(({ id }) => id !== region.id),
+                wantedStart,
+                region.duration,
+                timelineSeconds
+            );
+
+            return nearestStart === null
+                ? null
+                : {
+                      deltaSeconds: nearestStart - region.startTime,
+                      deltaLanes: targetIndex - trackIndex,
+                  };
+        }
+
+        const indexes = placed.map(({ trackIndex: index }) => index);
+        const deltaLanes = Math.min(
+            Math.max(wantedLanes, -Math.min(...indexes)),
+            lastLane - Math.max(...indexes)
+        );
+        const earliest = Math.min(
+            ...placed.map(({ region: each }) => each.startTime)
+        );
+        const latestEnd = Math.max(
+            ...placed.map(({ region: each }) => each.startTime + each.duration)
+        );
+        const deltaSeconds = Math.min(
+            Math.max(wantedStart - region.startTime, -earliest),
+            timelineSeconds - latestEnd
+        );
+        const moving = new Set(placed.map(({ region: each }) => each.id));
+        const fits = placed.every(({ region: each, trackIndex: index }) =>
+            isRangeFree(
+                tracks[index + deltaLanes].regions.filter(
+                    ({ id }) => isCopy || !moving.has(id)
+                ),
+                each.startTime + deltaSeconds,
+                each.duration
+            )
+        );
+
+        return fits ? { deltaSeconds, deltaLanes } : null;
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-        if (trim) {
-            handleTrimMove(event, trim.edge);
+        const pressed = press.current;
+
+        if (!pressed || !gesture) {
+            return;
+        }
+
+        const deltaX = event.clientX - pressed.x;
+        const deltaY = event.clientY - pressed.y;
+
+        if (gesture.kind === "trim") {
+            setGesture({
+                ...gesture,
+                ranges: getTrimmedRanges(
+                    event,
+                    gesture.regionIds,
+                    gesture.edge,
+                    deltaX / pixelsPerSecond
+                ),
+            });
 
             return;
         }
 
-        if (!drag) {
-            return;
-        }
-
-        const deltaX = event.clientX - dragOrigin.current.x;
-        const deltaY = event.clientY - dragOrigin.current.y;
+        const hasMoved = gesture.deltaSeconds !== 0 || gesture.deltaLanes !== 0;
 
         // The original occupies its own spot, so even a tiny movement would
         // place the copy next to it. An Alt-click must not create anything.
         if (
-            drag.isCopy &&
-            !hasLeftOrigin &&
+            gesture.isCopy &&
+            !hasMoved &&
             Math.hypot(deltaX, deltaY) < DRAG_THRESHOLD
         ) {
             return;
         }
 
-        const deltaSeconds = deltaX / pixelsPerSecond;
-        const deltaLanes = Math.round(deltaY / TRACK_HEIGHT);
-        // The master is always last and can't hold regions.
-        const targetTrack =
-            tracks[
-                Math.min(
-                    Math.max(trackIndex + deltaLanes, 0),
-                    tracks.length - 2
-                )
-            ];
-        const nearestStart = findNearestFreeStart(
-            drag.isCopy
-                ? targetTrack.regions
-                : targetTrack.regions.filter(({ id }) => id !== region.id),
-            snap(region.startTime + deltaSeconds, event),
-            region.duration,
-            timelineSeconds
+        const next = getMove(
+            event,
+            locate(gesture.regionIds),
+            gesture.isCopy,
+            deltaX,
+            deltaY
         );
 
-        if (nearestStart !== null) {
-            setDrag({
-                trackId: targetTrack.id,
-                startTime: nearestStart,
-                isCopy: drag.isCopy,
-            });
+        if (next) {
+            setGesture({ ...gesture, ...next });
         }
     };
 
     const handlePointerUp = () => {
-        if (trim) {
-            trimRegion(track.id, region.id, trim.range);
-        } else if (drag && hasLeftOrigin) {
-            if (drag.isCopy) {
-                copyRegion(region, drag.trackId, drag.startTime);
-            } else {
-                moveRegion(region.id, drag.trackId, drag.startTime);
-            }
+        const pressed = press.current;
+
+        press.current = null;
+
+        if (!pressed || !gesture) {
+            setGesture(null);
+
+            return;
         }
 
-        setDrag(null);
-        setTrim(null);
+        if (gesture.kind === "trim") {
+            const hasChanged = locate(gesture.regionIds).some(
+                ({ region: each }) => {
+                    const range = gesture.ranges.get(each.id);
+
+                    return (
+                        range &&
+                        (range.startTime !== each.startTime ||
+                            range.duration !== each.duration)
+                    );
+                }
+            );
+
+            if (hasChanged) {
+                trimRegions(gesture.ranges);
+            }
+        } else if (gesture.deltaSeconds !== 0 || gesture.deltaLanes !== 0) {
+            const commit = gesture.isCopy ? copyRegions : moveRegions;
+
+            commit(gesture.regionIds, gesture.deltaSeconds, gesture.deltaLanes);
+        } else if (pressed.selectsAloneOnClick) {
+            selectRegion(track.id, region.id);
+        }
+
+        setGesture(null);
     };
 
     const handlePointerCancel = () => {
-        setDrag(null);
-        setTrim(null);
+        press.current = null;
+        setGesture(null);
     };
 
     const getCursorClass = () => {
@@ -207,7 +380,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
                 laneOffset={isCopying ? 0 : laneOffset}
                 className={cn(
                     getCursorClass(),
-                    region.id === selectedRegionId &&
+                    selectedRegionIds.includes(region.id) &&
                         cn("z-1", SELECTED_REGION_OUTLINE)
                 )}
                 onPointerDown={handlePointerDown}
