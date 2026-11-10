@@ -66,6 +66,11 @@ export const MASTER_TRACK_COLOR = "oklch(0.7 0.02 275)";
 export const REGION_FADE_SECONDS = 0.005;
 /** Keeps a trimmed region wide enough to grab. */
 export const MIN_REGION_DURATION = 0.25;
+/**
+ * A split can cut anywhere, so pieces line up with the grid exactly, as long
+ * as each piece has room for its fade in and fade out.
+ */
+export const MIN_SPLIT_DURATION = REGION_FADE_SECONDS * 2;
 
 /**
  * How finely the outline is traced. Enough for crisp detail up to 2.5 times the

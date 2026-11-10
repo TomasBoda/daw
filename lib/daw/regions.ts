@@ -1,4 +1,4 @@
-import { MIN_REGION_DURATION } from "../constants";
+import { MIN_REGION_DURATION, MIN_SPLIT_DURATION } from "../constants";
 import type { Region, RegionRange } from "./tracks";
 
 /** Lets regions sit flush against each other despite rounding errors. */
@@ -6,7 +6,7 @@ const EPSILON = 1e-6;
 
 /**
  * Cuts a region in two at `time`, each half keeping its audio where it was.
- * Returns null when a half would be shorter than a trim allows.
+ * Returns null when a half would be too short to fade in and out.
  */
 export const splitRegion = (
     region: Region,
@@ -17,8 +17,8 @@ export const splitRegion = (
     const rightDuration = region.duration - leftDuration;
 
     if (
-        leftDuration < MIN_REGION_DURATION - EPSILON ||
-        rightDuration < MIN_REGION_DURATION - EPSILON
+        leftDuration < MIN_SPLIT_DURATION - EPSILON ||
+        rightDuration < MIN_SPLIT_DURATION - EPSILON
     ) {
         return null;
     }
