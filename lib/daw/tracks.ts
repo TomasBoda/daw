@@ -3,7 +3,7 @@ import {
     DEFAULT_TRACK_VOLUME_DB,
     MASTER_TRACK_COLOR,
     MASTER_TRACK_ID,
-    TRACK_COLORS,
+    NEW_TRACK_COLOR,
 } from "../constants";
 
 export interface Region {
@@ -57,10 +57,10 @@ let nextId = 1;
 
 export const createId = (prefix: string) => `${prefix}-${nextId++}`;
 
-const createTrack = (id: string, name: string, index: number): Track => ({
+const createTrack = (id: string, name: string): Track => ({
     id,
     name,
-    color: TRACK_COLORS[index % TRACK_COLORS.length].value,
+    color: NEW_TRACK_COLOR,
     regions: [],
     effects: [],
     volume: DEFAULT_TRACK_VOLUME_DB,
@@ -74,7 +74,7 @@ const createTrack = (id: string, name: string, index: number): Track => ({
 /** Until the startup project has loaded, the song is just the master. */
 export const INITIAL_TRACKS: Track[] = [
     {
-        ...createTrack(MASTER_TRACK_ID, "Master", 0),
+        ...createTrack(MASTER_TRACK_ID, "Master"),
         color: MASTER_TRACK_COLOR,
         volume: DEFAULT_MASTER_VOLUME_DB,
         isMaster: true,
@@ -93,7 +93,7 @@ export const isTrackSilenced = (track: Track, tracks: Track[]) =>
 
 /** Creates a track with no audio that sits at `index` in the track list. */
 export const createEmptyTrack = (id: string, index: number) =>
-    createTrack(id, `Track ${index + 1}`, index);
+    createTrack(id, `Track ${index + 1}`);
 
 /** A new project's song: one empty track, then the master. */
 export const createNewSongTracks = (): Track[] => [

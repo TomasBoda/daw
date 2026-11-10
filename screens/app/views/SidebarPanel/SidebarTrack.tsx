@@ -40,7 +40,7 @@ export const SidebarTrack = ({
         <div
             ref={ref}
             className={cn(
-                "group relative flex h-20 flex-col justify-center gap-3 border-b border-white/5 pr-2.5 pl-4 transition-[background-color,opacity] select-none",
+                "group relative flex h-20 flex-col justify-center gap-3 border-b border-white/5 pr-2.5 pl-4 select-none",
                 isSelected ? "bg-white/5.5" : "hover:bg-white/2",
                 drag?.trackId === track.id && "opacity-45"
             )}
