@@ -1,5 +1,5 @@
 import { useDaw } from "@/hooks/useDaw";
-import { useTrackDrag } from "@/hooks/useTrackDrag";
+import { getTrackSelectMode, useTrackDrag } from "@/hooks/useTrackDrag";
 import { formatVolume } from "@/lib/daw/format";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
@@ -29,10 +29,10 @@ export const SidebarTrack = ({
 }: SidebarTrackProps) => {
     const daw = useDaw();
 
-    const isSelected = track.id === daw.selectedTrackId;
+    const isSelected = daw.selectedTrackIds.includes(track.id);
 
     const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-        daw.selectTrack(track.id);
+        daw.selectTrack(track.id, getTrackSelectMode(event));
         startDrag(event, track);
     };
 

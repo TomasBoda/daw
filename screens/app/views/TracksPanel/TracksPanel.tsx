@@ -26,7 +26,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         timelineSeconds,
         bpm,
         loop,
-        selectedTrackId,
+        selectedTrackIds,
         selectRegion,
     } = useDaw();
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
@@ -161,7 +161,8 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                             key={track.id}
                             className={cn(
                                 "relative h-20 border-b border-white/5",
-                                track.id === selectedTrackId && "bg-white/2.5"
+                                selectedTrackIds.includes(track.id) &&
+                                    "bg-white/2.5"
                             )}
                             onPointerDown={() => selectRegion(track.id, null)}
                         >

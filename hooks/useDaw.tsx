@@ -3,6 +3,8 @@
 import {
     DEFAULT_BPM,
     DEFAULT_PROJECT_NAME,
+    MAX_VOLUME_DB,
+    MIN_VOLUME_DB,
     NORMALIZE_PEAK_DB,
     STARTUP_PROJECT_URL,
 } from "@/lib/constants";
@@ -109,7 +111,10 @@ type DawContextType = {
     cancelTrackRemoval: () => void;
     /** The rate audio plays at, which bounces default to. */
     getSampleRate: () => number;
+    /** The main selected track: the one the effects panel, paste and Delete use. */
     selectedTrackId: string | null;
+    /** Every selected track, the main one included. */
+    selectedTrackIds: string[];
     selectedRegionId: string | null;
     /** Open effect windows, from the back of the stack to the front. */
     openEffectIds: string[];
@@ -151,7 +156,8 @@ type DawContextType = {
     ) => void;
     copyRegion: (source: Region, toTrackId: string, startTime: number) => void;
     trimRegion: (trackId: string, regionId: string, range: RegionRange) => void;
-    selectTrack: (trackId: string) => void;
+    /** See `TrackSelectMode`. Defaults to selecting only this track. */
+    selectTrack: (trackId: string, mode?: TrackSelectMode) => void;
     selectRegion: (trackId: string, regionId: string | null) => void;
     setTrackVolume: (id: string, volume: number) => void;
     setTrackColor: (id: string, color: string) => void;
@@ -190,11 +196,26 @@ type DawContextType = {
 
 type BottomPanel = "mixer" | "effects";
 
+/**
+ * How a press on a track changes the selection. "only" selects just that
+ * track, "toggle" adds it or takes it out, as Cmd+click does, and "keep" leaves
+ * a selection that already holds it, so a control can change every track in it.
+ */
+export type TrackSelectMode = "only" | "toggle" | "keep";
+
 interface Selection {
+    /** The main selected track, which is always among `trackIds`. */
     trackId: string | null;
-    /** When set, this region is always on the selected track. */
+    /** When set, this region is always on the main selected track. */
     regionId: string | null;
+    trackIds: string[];
 }
+
+/** Selects one track alone, and optionally one of its regions. */
+const selectOnly = (
+    trackId: string | null,
+    regionId: string | null = null
+): Selection => ({ trackId, regionId, trackIds: trackId ? [trackId] : [] });
 
 const DawContext = createContext<DawContextType | undefined>(undefined);
 
@@ -226,10 +247,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [tracks, setTracks] = useState(INITIAL_TRACKS);
     const [status, setStatus] = useState<DawStatus>("loading");
     const [notice, setNotice] = useState<string | null>(null);
-    const [selection, setSelection] = useState<Selection>({
-        trackId: null,
-        regionId: null,
-    });
+    const [selection, setSelection] = useState<Selection>(selectOnly(null));
     const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
     const [loop, setLoop] = useState<Loop | null>(null);
     const [bpm, setBpm] = useState(DEFAULT_BPM);
@@ -271,6 +289,140 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         (panel: BottomPanel) =>
             setBottomPanel((current) => (current === panel ? null : panel)),
         []
+    );
+
+    /**
+     * The tracks a change to `trackId` applies to: every selected track when
+     * it is one of several selected, otherwise just itself.
+     */
+    const getAffectedIds = useCallback(
+        (trackId: string) =>
+            new Set(
+                selection.trackIds.length > 1 &&
+                    selection.trackIds.includes(trackId)
+                    ? selection.trackIds
+                    : [trackId]
+            ),
+        [selection]
+    );
+
+    // Mute and solo set every affected track to the clicked track's new state.
+    const toggleTrackMute = useCallback(
+        (trackId: string) => {
+            const ids = getAffectedIds(trackId);
+
+            setTracks((current) => {
+                const muted = !current.find(({ id }) => id === trackId)?.muted;
+
+                return current.map((track) =>
+                    ids.has(track.id) ? { ...track, muted } : track
+                );
+            });
+        },
+        [getAffectedIds]
+    );
+
+    const toggleTrackSolo = useCallback(
+        (trackId: string) => {
+            const ids = getAffectedIds(trackId);
+
+            setTracks((current) => {
+                const soloed = !current.find(({ id }) => id === trackId)
+                    ?.soloed;
+
+                // The master has no solo.
+                return current.map((track) =>
+                    ids.has(track.id) && !track.isMaster
+                        ? { ...track, soloed }
+                        : track
+                );
+            });
+        },
+        [getAffectedIds]
+    );
+
+    // Volume and pan move every affected track by the same amount, like Logic's
+    // selected faders, each stopping at its own limits.
+    const setTrackVolume = useCallback(
+        (trackId: string, volume: number) => {
+            const ids = getAffectedIds(trackId);
+
+            setTracks((current) => {
+                const from = current.find(({ id }) => id === trackId)?.volume;
+
+                if (from === undefined) {
+                    return current;
+                }
+
+                return current.map((track) => {
+                    if (track.id === trackId) {
+                        return { ...track, volume };
+                    }
+
+                    return ids.has(track.id)
+                        ? {
+                              ...track,
+                              volume: Math.min(
+                                  Math.max(
+                                      track.volume + volume - from,
+                                      MIN_VOLUME_DB
+                                  ),
+                                  MAX_VOLUME_DB
+                              ),
+                          }
+                        : track;
+                });
+            });
+        },
+        [getAffectedIds]
+    );
+
+    const setTrackPan = useCallback(
+        (trackId: string, pan: number) => {
+            const ids = getAffectedIds(trackId);
+
+            setTracks((current) => {
+                const from = current.find(({ id }) => id === trackId)?.pan;
+
+                if (from === undefined) {
+                    return current;
+                }
+
+                // The master has no pan, so it stays centred.
+                return current.map((track) =>
+                    ids.has(track.id) && !track.isMaster
+                        ? {
+                              ...track,
+                              pan:
+                                  Math.round(
+                                      clampPan(
+                                          track.id === trackId
+                                              ? pan
+                                              : track.pan + pan - from
+                                      ) * 100
+                                  ) / 100,
+                          }
+                        : track
+                );
+            });
+        },
+        [getAffectedIds]
+    );
+
+    const setTrackColor = useCallback(
+        (trackId: string, color: string) => {
+            const ids = getAffectedIds(trackId);
+
+            // The master keeps its own grey.
+            setTracks((current) =>
+                current.map((track) =>
+                    ids.has(track.id) && !track.isMaster
+                        ? { ...track, color }
+                        : track
+                )
+            );
+        },
+        [getAffectedIds]
     );
 
     const transportState = useSyncExternalStore(
@@ -339,7 +491,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             updateTrack(toTrackId, ({ regions }) => ({
                 regions: [...regions, copy],
             }));
-            setSelection({ trackId: toTrackId, regionId: copy.id });
+            setSelection(selectOnly(toTrackId, copy.id));
         },
         [updateTrack]
     );
@@ -366,7 +518,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setOpenEffectIds((current) =>
                 current.filter((id) => !effectIds.has(id))
             );
-            setSelection({ trackId: neighbour?.id ?? null, regionId: null });
+            setSelection(selectOnly(neighbour?.id ?? null, null));
         },
         [tracks]
     );
@@ -454,7 +606,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             updateTrack(track.id, ({ regions }) => ({
                 regions: regions.filter(({ id }) => id !== regionId),
             }));
-            setSelection({ trackId: track.id, regionId: null });
+            setSelection(selectOnly(track.id, null));
         } else {
             requestTrackRemoval(track.id);
         }
@@ -499,7 +651,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 candidate.id === region.id ? halves : [candidate]
             ),
         }));
-        setSelection({ trackId: track.id, regionId: halves[1].id });
+        setSelection(selectOnly(track.id, halves[1].id));
         setNotice(null);
     }, [engine, tracks, selection, updateTrack]);
 
@@ -626,11 +778,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setProjectName(name);
             projectHandle.current = handle;
             // The first track starts selected, so its keys and panels work.
-            setSelection({
-                trackId:
-                    song.tracks.find(({ isMaster }) => !isMaster)?.id ?? null,
-                regionId: null,
-            });
+            setSelection(
+                selectOnly(
+                    song.tracks.find(({ isMaster }) => !isMaster)?.id ?? null
+                )
+            );
             setOpenEffectIds([]);
             // Its audio belongs to the project that was just closed.
             setCopiedRegion(null);
@@ -897,19 +1049,15 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             } else if (key === "k") {
                 setIsMetronomeOn((current) => !current);
             } else if (key === "m" || key === "s") {
-                // Logic's keys for muting and soloing the selected track.
-                const track = tracks.find(({ id }) => id === selection.trackId);
-
-                if (!track) {
+                // Logic's keys for muting and soloing the selected tracks.
+                if (!selection.trackId) {
                     return;
                 }
 
                 if (key === "m") {
-                    updateTrack(track.id, ({ muted }) => ({ muted: !muted }));
-                } else if (!track.isMaster) {
-                    updateTrack(track.id, ({ soloed }) => ({
-                        soloed: !soloed,
-                    }));
+                    toggleTrackMute(selection.trackId);
+                } else {
+                    toggleTrackSolo(selection.trackId);
                 }
             }
         };
@@ -933,6 +1081,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         pendingAction,
         isSaving,
         toggleBottomPanel,
+        toggleTrackMute,
+        toggleTrackSolo,
         copySelectedRegion,
         pasteAtPlayhead,
         deleteSelection,
@@ -994,6 +1144,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             cancelTrackRemoval: () => setPendingRemovalId(null),
             getSampleRate: engine.getSampleRate,
             selectedTrackId: selection.trackId,
+            selectedTrackIds: selection.trackIds,
             selectedRegionId: selection.regionId,
             openEffectIds,
             loop,
@@ -1041,7 +1192,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         ...current.slice(index + 1),
                     ];
                 });
-                setSelection({ trackId: duplicate.id, regionId: null });
+                setSelection(selectOnly(duplicate.id, null));
             },
             addTrack: () => {
                 const id = createId("track");
@@ -1052,7 +1203,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     createEmptyTrack(id, current.length - 1),
                     current[current.length - 1],
                 ]);
-                setSelection({ trackId: id, regionId: null });
+                setSelection(selectOnly(id, null));
             },
             importAudio: async (trackId, file) => {
                 const audioId = createId("audio");
@@ -1117,7 +1268,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     })),
                     current[current.length - 1],
                 ]);
-                setSelection({ trackId: imports[0].trackId, regionId: null });
+                setSelection(selectOnly(imports[0].trackId, null));
 
                 const isImported = await Promise.all(
                     imports.map(
@@ -1167,11 +1318,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     current.filter(({ id }) => !failedIds.has(id))
                 );
                 setSelection((current) =>
-                    current.trackId && failedIds.has(current.trackId)
-                        ? {
-                              trackId: firstImported?.trackId ?? null,
-                              regionId: null,
-                          }
+                    current.trackIds.some((id) => failedIds.has(id))
+                        ? selectOnly(firstImported?.trackId ?? null)
                         : current
                 );
                 setNotice(
@@ -1204,7 +1352,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         };
                     });
                 });
-                setSelection({ trackId: toTrackId, regionId });
+                setSelection(selectOnly(toTrackId, regionId));
             },
             copyRegion,
             trimRegion: (trackId, regionId, range) =>
@@ -1215,20 +1363,55 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             : region
                     ),
                 })),
-            selectTrack: (trackId) =>
-                setSelection((current) =>
-                    current.trackId === trackId
+            selectTrack: (trackId, mode = "only") =>
+                setSelection((current) => {
+                    const isSelected = current.trackIds.includes(trackId);
+
+                    if (mode === "keep" && isSelected) {
+                        return current.trackId === trackId
+                            ? current
+                            : { ...current, trackId, regionId: null };
+                    }
+
+                    if (mode === "toggle" && isSelected) {
+                        // One track always stays selected.
+                        if (current.trackIds.length === 1) {
+                            return current;
+                        }
+
+                        const trackIds = current.trackIds.filter(
+                            (id) => id !== trackId
+                        );
+
+                        return current.trackId === trackId
+                            ? {
+                                  trackId: trackIds[trackIds.length - 1],
+                                  regionId: null,
+                                  trackIds,
+                              }
+                            : { ...current, trackIds };
+                    }
+
+                    if (mode === "toggle") {
+                        return {
+                            trackId,
+                            regionId: null,
+                            trackIds: [...current.trackIds, trackId],
+                        };
+                    }
+
+                    // A click on the only selected track keeps its region.
+                    return current.trackId === trackId &&
+                        current.trackIds.length === 1
                         ? current
-                        : { trackId, regionId: null }
-                ),
+                        : selectOnly(trackId);
+                }),
             selectRegion: (trackId, regionId) =>
-                setSelection({ trackId, regionId }),
-            setTrackVolume: (id, volume) => updateTrack(id, () => ({ volume })),
-            setTrackColor: (id, color) => updateTrack(id, () => ({ color })),
-            setTrackPan: (id, pan) =>
-                updateTrack(id, () => ({ pan: clampPan(pan) })),
-            toggleTrackMute: (id) =>
-                updateTrack(id, ({ muted }) => ({ muted: !muted })),
+                setSelection(selectOnly(trackId, regionId)),
+            setTrackVolume,
+            setTrackColor,
+            setTrackPan,
+            toggleTrackMute,
             renameTrack: (id, name) => {
                 const trimmed = name.trim();
 
@@ -1264,8 +1447,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
                     return reordered;
                 }),
-            toggleTrackSolo: (id) =>
-                updateTrack(id, ({ soloed }) => ({ soloed: !soloed })),
+            toggleTrackSolo,
             addEffect: (trackId, type) => {
                 const effect = createEffectInstance(type);
 
@@ -1351,6 +1533,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         engine,
         tracks,
         toggleBottomPanel,
+        setTrackVolume,
+        setTrackColor,
+        setTrackPan,
+        toggleTrackMute,
+        toggleTrackSolo,
         timelineBars,
         timelineSeconds,
         bpm,

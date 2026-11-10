@@ -1,4 +1,5 @@
 import { useDaw } from "@/hooks/useDaw";
+import { getTrackSelectMode } from "@/hooks/useTrackDrag";
 import { formatPan, formatVolume } from "@/lib/daw/format";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
@@ -29,8 +30,8 @@ export const ChannelStrip = ({
     onDragStart,
     isDragged = false,
 }: ChannelStripProps) => {
-    const { selectedTrackId, selectTrack } = useDaw();
-    const isSelected = !isInEffectsPanel && track.id === selectedTrackId;
+    const { selectedTrackIds, selectTrack } = useDaw();
+    const isSelected = !isInEffectsPanel && selectedTrackIds.includes(track.id);
 
     return (
         <div
@@ -41,7 +42,12 @@ export const ChannelStrip = ({
             )}
             style={{ "--track": track.color } as CSSProperties}
             onPointerDown={(event) => {
-                selectTrack(track.id);
+                // The effects panel's strip is always the main selected
+                // track, so pressing it never changes the selection.
+                selectTrack(
+                    track.id,
+                    isInEffectsPanel ? "keep" : getTrackSelectMode(event)
+                );
                 onDragStart?.(event);
             }}
         >

@@ -1,7 +1,25 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDaw, type TrackSelectMode } from "@/hooks/useDaw";
 import type { Track } from "@/lib/daw/tracks";
 import { PointerEvent as ReactPointerEvent } from "react";
-import { useReorderDrag } from "./useReorderDrag";
+import { isControl, isFromPortal, useReorderDrag } from "./useReorderDrag";
+
+/**
+ * How a press on a track header or channel strip changes the selection.
+ * Cmd+click (Ctrl+click elsewhere) adds or removes the track. A press on one
+ * of its controls or in its menus leaves a selection that holds it alone, so
+ * the change can apply to every selected track. Anything else selects only
+ * this track.
+ */
+export const getTrackSelectMode = (
+    event: ReactPointerEvent
+): TrackSelectMode => {
+    // A pick in the track's own menu counts as one of its controls.
+    if (isControl(event.target) || isFromPortal(event)) {
+        return "keep";
+    }
+
+    return event.metaKey || event.ctrlKey ? "toggle" : "only";
+};
 
 interface TrackDrag {
     trackId: string;

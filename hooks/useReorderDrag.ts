@@ -28,8 +28,15 @@ interface ReorderDragOptions {
     onDrop: (itemId: string, targetIndex: number) => void;
 }
 
+/**
+ * Whether a press came from a portal the item renders, such as an open menu.
+ * React bubbles those through the item although they aren't inside it.
+ */
+export const isFromPortal = (event: ReactPointerEvent) =>
+    !(event.currentTarget as Node).contains(event.target as Node);
+
 /** Controls keep their own gestures. Only names and empty space drag. */
-const isControl = (target: EventTarget | null) => {
+export const isControl = (target: EventTarget | null) => {
     const control =
         target instanceof Element
             ? target.closest("button, input, [role=slider], [data-slot=slider]")
@@ -83,7 +90,11 @@ export const useReorderDrag = ({
 
     /** Call from the item's pointerdown. Ignores presses on controls. */
     const startDrag = (event: ReactPointerEvent, itemId: string) => {
-        if (event.button !== 0 || isControl(event.target)) {
+        if (
+            event.button !== 0 ||
+            isControl(event.target) ||
+            isFromPortal(event)
+        ) {
             return;
         }
 
