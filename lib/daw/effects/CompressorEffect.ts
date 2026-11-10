@@ -6,6 +6,7 @@ export const CompressorEffect = defineEffect({
     type: "compressor",
     name: "Compressor",
     params: {
+        // Paired across two columns: level, timing, then character.
         threshold: {
             label: "Threshold",
             min: -60,
@@ -20,13 +21,6 @@ export const CompressorEffect = defineEffect({
             default: 4,
             scale: "log",
             format: formatRatio,
-        },
-        knee: {
-            label: "Knee",
-            min: 0,
-            max: 40,
-            default: 10,
-            format: formatDecibels,
         },
         attack: {
             label: "Attack",
@@ -43,6 +37,13 @@ export const CompressorEffect = defineEffect({
             default: 0.25,
             scale: "log",
             format: formatMilliseconds,
+        },
+        knee: {
+            label: "Knee",
+            min: 0,
+            max: 40,
+            default: 10,
+            format: formatDecibels,
         },
         makeup: {
             label: "Makeup",

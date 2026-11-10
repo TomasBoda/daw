@@ -5,6 +5,7 @@ import { DistortionEffect } from "./DistortionEffect";
 import type { EffectDefinition } from "./effect";
 import { EqualizerEffect } from "./EqualizerEffect";
 import { FeedbackDelayEffect } from "./FeedbackDelayEffect";
+import { GraphicEqEffect } from "./GraphicEqEffect";
 import { LimiterEffect } from "./LimiterEffect";
 import { OverdriveEffect } from "./OverdriveEffect";
 import { PitchShiftEffect } from "./PitchShiftEffect";
@@ -15,6 +16,7 @@ import { TremoloEffect } from "./TremoloEffect";
 /** Every effect the user can add. A new effect only needs adding here. */
 export const EFFECTS: EffectDefinition[] = [
     EqualizerEffect,
+    GraphicEqEffect,
     CompressorEffect,
     LimiterEffect,
     OverdriveEffect,

@@ -1,5 +1,6 @@
 import { useDaw } from "@/hooks/useDaw";
 import { useTrackDrag } from "@/hooks/useTrackDrag";
+import { BOTTOM_PANEL_HEIGHT } from "@/lib/constants";
 import { useRef } from "react";
 import { ChannelStrip } from "./ChannelStrip/ChannelStrip";
 
@@ -24,7 +25,8 @@ export const MixerPanel = () => {
     return (
         <div
             ref={scrollerRef}
-            className="relative flex h-104 min-h-72 w-full overflow-x-auto border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            className="relative flex min-h-72 w-full overflow-x-auto border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {tracks.map((track, index) =>
                 track.isMaster ? (

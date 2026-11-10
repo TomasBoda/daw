@@ -46,6 +46,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/projectFiles.ts`                     | Pickers for projects and bounces, saving over a file, download fallback  |
 | `lib/daw/effects/effect.ts`                   | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`                 | `EFFECTS`, the list of effects users can add                             |
+| `lib/daw/effects/EqGraph.tsx`                 | The EQ display both EQs share: response curve, spectrum, point overlay   |
 | `lib/daw/effects/*Effect.ts(x)`               | One file per effect                                                      |
 | `components/BrandMark.tsx`                    | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
 | `components/Tray.tsx`                         | The recessed tray that groups related controls                           |
@@ -121,8 +122,8 @@ export const GainEffect = defineEffect({
 });
 ```
 
-- Every effect is `EFFECT_BODY_HEIGHT` (224 px) tall, so effects line up in the effects panel. That fits two rows of knobs; a taller editor is cut off.
-- Without an `Editor`, the window shows a grid of knobs. A custom `Editor` receives ready-made `knobs` to lay out, as in `EqualizerEffect.tsx`.
+- Every effect is `EFFECT_BODY_HEIGHT` (365 px) tall, so effects line up and fill the effects panel. It is worked out from `BOTTOM_PANEL_HEIGHT`, so it follows the panel. A taller editor is cut off. `EqGraph` fills whatever height its editor's knobs leave, so put it in a flex column that stretches to the body.
+- Without an `Editor`, the window shows a grid of knobs in param order: up to three in one row, four to six in two columns (a short last row centred), more in three. Order params so they pair up across the columns, as `CompressorEffect.ts` does. A custom `Editor` receives ready-made `knobs` to lay out, as in `EqualizerEffect.tsx`, and `setValue` for controls of its own, like the Graphic EQ's draggable points.
 - An effect that builds itself asynchronously, like `Tone.Reverb`, must return its `ready` promise, or a bounce starts before it can process audio.
 - For live readouts, return extra methods from the processor and read them through the editor's `getProcessor` prop.
 - Use `mixParam` for a dry/wet knob, and `step` on a param to make its knob snap.
@@ -136,7 +137,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Zoom:** pinch on a trackpad (Ctrl+wheel in Chromium and Firefox, gesture events in Safari) to zoom the timeline horizontally, keeping the moment under the pointer in place. From 48 px per second by default it goes up to 480, and out until the whole timeline fills the view (never below 4). Bar numbers and grid lines thin out when they'd crowd. Zoom isn't saved.
 - **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
-- **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer and the effects panel, as do Cmd+M and Cmd+E. Both start closed. Only one shows at a time: opening one closes the other, and the open one's button or shortcut hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. The mixer shrinks before the track lanes drop below 128 px.
+- **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer and the effects panel, as do Cmd+M and Cmd+E. Both start closed. Only one shows at a time: opening one closes the other, and the open one's button or shortcut hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. Both are `BOTTOM_PANEL_HEIGHT` (416 px) tall, so switching between them doesn't move the tracks, and both shrink to 288 px before the track lanes drop below 128 px. A shrunk effects panel scrolls its effects.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
 - **Pan:** a knob in each sidebar row and channel strip, from L100 to R100 and centred by default. Drag up or down (Shift for fine control), use the arrow keys, or double-click to centre. It is Web Audio's stereo panner, so a stereo track is balanced rather than collapsed. The master has no pan, and pan is saved with the project.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
@@ -159,6 +160,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.
 - **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead.
+- **Graphic EQ:** six peaking bands on the same display as the Equalizer, after the Logic Channel EQ. Drag a numbered point sideways for frequency (20 Hz to 20 kHz) and up or down for gain (±24 dB), with Shift for fine control, double-click to reset it, or move it with the arrow keys. Each band's frequency and gain read out under the graph above its Q knob. All six bands are peaks, because Web Audio's shelving filters ignore Q.
 - **Bouncing:** File → Bounce… or Cmd+B opens a dialog: range (whole song or the loop), WAV (16-bit, 24-bit or 32-bit float) or MP3 (128 to 320 kbps), sample rate (44.1, 48 or 96 kHz; MP3 stops at 48), effect tails (up to 20 s, trailing silence trimmed) and normalising to −1 dB. It shows the file name, length and estimated size, and keeps its settings until reload. It renders the mix as heard, faster than real time, without stopping playback, and always asks where to save. Regions are cut at a loop's edges, and peaks over 0 dBFS clip except in 32-bit float.
 - **Startup:** the app opens `public/projects/HIP HOP _ MIX.daw` (`STARTUP_PROJECT_URL`) like any other project, with its name and no unsaved changes. Until it loads the song is just the master, and if it fails the status shows an error. It has no file handle, so the first Cmd+S asks where to save.
 - **Opening** asks before discarding unsaved changes, starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.

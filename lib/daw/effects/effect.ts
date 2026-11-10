@@ -37,6 +37,8 @@ export interface EffectEditorProps<
     values: EffectValues<K>;
     /** A ready-made knob for every param, to place anywhere in the layout. */
     knobs: Record<K, ReactNode>;
+    /** Changes a param from the editor's own controls, such as a graph. */
+    setValue: (param: K, value: number) => void;
     /**
      * The running processor, for live readouts such as meters. Call it from an
      * animation loop: it is undefined until the audio side has been created.

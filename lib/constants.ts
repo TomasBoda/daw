@@ -108,14 +108,18 @@ export const SIDEBAR_WIDTH = 272;
 /** A track's height, in the sidebar and in the timeline: h-20. */
 export const TRACK_HEIGHT = 80;
 
-/**
- * Every effect is this tall, in a window or in the effects panel, so effects
- * line up side by side. It fits two rows of knobs, or the Equalizer's curve
- * above one row. A taller editor would be cut off.
- */
-export const EFFECT_BODY_HEIGHT = 224;
+/** The mixer's and the effects panel's height, so switching keeps the layout. */
+export const BOTTOM_PANEL_HEIGHT = 416;
 /** The effect title bar's h-8. */
 export const EFFECT_TITLE_HEIGHT = 32;
+/**
+ * Every effect is this tall, in a window or in the effects panel, so effects
+ * line up side by side. It fills the effects panel: the panel less its top
+ * border, the list's p-2 and the effect's own border and title bar. A taller
+ * editor would be cut off.
+ */
+export const EFFECT_BODY_HEIGHT =
+    BOTTOM_PANEL_HEIGHT - 1 - 16 - 2 - EFFECT_TITLE_HEIGHT;
 
 // Gestures
 

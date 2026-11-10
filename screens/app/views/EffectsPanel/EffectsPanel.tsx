@@ -1,16 +1,12 @@
 import { useDaw } from "@/hooks/useDaw";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
-import { EFFECT_BODY_HEIGHT, EFFECT_TITLE_HEIGHT } from "@/lib/constants";
+import { BOTTOM_PANEL_HEIGHT } from "@/lib/constants";
 import { Plus } from "lucide-react";
 import { useRef } from "react";
 import { ChannelStrip } from "../ChannelStrip/ChannelStrip";
 import { EffectMenu } from "../EffectView/EffectMenu";
 import { EffectDevice } from "./EffectDevice";
 
-/** An effect with its top and bottom border. */
-const DEVICE_HEIGHT = EFFECT_TITLE_HEIGHT + EFFECT_BODY_HEIGHT + 2;
-/** The list's p-2 above and below, plus the panel's top border. */
-const PANEL_HEIGHT = DEVICE_HEIGHT + 16 + 1;
 /** The list's gap-2, which the drop line sits in the middle of. */
 const DEVICE_GAP = 8;
 
@@ -61,8 +57,10 @@ export const EffectsPanel = () => {
 
     return (
         <div
-            className="flex w-full shrink-0 border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
-            style={{ height: PANEL_HEIGHT }}
+            // Shrinks like the mixer in a short window, scrolling its effects,
+            // before the track lanes get too small.
+            className="flex min-h-72 w-full border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {track ? (
                 <ChannelStrip track={track} isInEffectsPanel />
@@ -74,7 +72,7 @@ export const EffectsPanel = () => {
             {track ? (
                 <div
                     ref={listRef}
-                    className="relative flex min-w-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden p-2"
+                    className="relative flex min-w-0 flex-1 gap-2 overflow-auto p-2"
                 >
                     {track.effects.map((effect) => (
                         <EffectDevice

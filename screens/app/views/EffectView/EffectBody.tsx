@@ -7,11 +7,32 @@ import { useCallback } from "react";
 import { EffectKnob } from "./EffectKnob";
 import type { EffectViewProps } from "./types";
 
-const DefaultEditor = ({ knobs }: EffectEditorProps) => (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-3">
-        {Object.values(knobs)}
-    </div>
-);
+/** `EffectKnob`'s w-14, and the editor's gap-3 between knobs. */
+const KNOB_WIDTH = 56;
+const KNOB_GAP = 12;
+/** As many rows of knobs as the body has room for. */
+const MAX_KNOB_ROWS = 3;
+
+/**
+ * Up to three knobs sit in one row. More fill up to three rows of two or more,
+ * with a short last row centred.
+ */
+const DefaultEditor = ({ knobs }: EffectEditorProps) => {
+    const list = Object.values(knobs);
+    const columns =
+        list.length <= MAX_KNOB_ROWS
+            ? list.length
+            : Math.ceil(list.length / MAX_KNOB_ROWS);
+
+    return (
+        <div
+            className="flex flex-wrap justify-center gap-3"
+            style={{ width: columns * KNOB_WIDTH + (columns - 1) * KNOB_GAP }}
+        >
+            {list}
+        </div>
+    );
+};
 
 /** The effect's knobs and readouts, laid out by its editor. */
 export const EffectBody = ({ track, effect }: EffectViewProps) => {
@@ -50,6 +71,9 @@ export const EffectBody = ({ track, effect }: EffectViewProps) => {
             <Editor
                 values={effect.values}
                 knobs={knobs}
+                setValue={(param, value) =>
+                    setEffectValue(track.id, effect.id, param, value)
+                }
                 getProcessor={getProcessor}
             />
         </div>
