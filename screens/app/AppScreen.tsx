@@ -6,6 +6,7 @@ import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows/EffectWindows";
 import { MixerPanel } from "./views/MixerPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
+import { ReopenProjectDialog } from "./views/ReopenProjectDialog";
 import { SavingDialog } from "./views/SavingDialog";
 import { SidebarPanel } from "./views/SidebarPanel/SidebarPanel";
 import { TopPanel } from "./views/TopPanel/TopPanel";
@@ -40,6 +41,7 @@ export const AppScreen = () => {
             <RemoveTrackDialog />
             <UnsavedChangesDialog />
             <SavingDialog />
+            <ReopenProjectDialog />
         </div>
     );
 };

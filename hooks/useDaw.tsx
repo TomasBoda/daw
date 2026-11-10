@@ -17,10 +17,14 @@ import {
     readProjectArchive,
     type Song,
 } from "@/lib/daw/project";
+import { recallProject, rememberProject } from "@/lib/daw/projectMemory";
 import {
+    canAccessFile,
     fetchProjectFile,
+    getHandleProjectName,
     getPickedProjectName,
     pickProjectFile,
+    requestFileAccess,
     writeAudioFile,
     writeProjectFile,
     type PickedProjectFile,
@@ -92,6 +96,14 @@ type DawContextType = {
     openProject: () => void;
     /** Starts an empty project, asking first if there are unsaved changes. */
     newProject: () => void;
+    /**
+     * The last open project's name while the browser needs a click to open
+     * its file again, as it usually does after a reload.
+     */
+    projectToReopen: string | null;
+    /** Asks for the file and opens it, or starts empty if refused or gone. */
+    reopenProject: () => void;
+    declineReopenProject: () => void;
     /**
      * What unsaved changes are holding up, such as "start a new project",
      * while the user decides whether to save them.
@@ -365,6 +377,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const isProjectTaskRunning = useRef(false);
     const [isBouncing, setIsBouncing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [projectToReopen, setProjectToReopen] =
+        useState<FileSystemFileHandle | null>(null);
     const [isBounceDialogOpen, setBounceDialogOpen] = useState(false);
     const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(
         null
@@ -840,6 +854,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 setProjectName(saved.name);
                 setSavedSong(song);
                 setNotice(null);
+                rememberProject(
+                    saved.handle
+                        ? { kind: "file", handle: saved.handle }
+                        : { kind: "new" }
+                );
 
                 return true;
             } catch (error) {
@@ -994,6 +1013,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             try {
                 await loadProject(picked);
+                rememberProject(
+                    picked.handle
+                        ? { kind: "file", handle: picked.handle }
+                        : { kind: "new" }
+                );
             } catch (error) {
                 console.warn("Failed to open project", error);
                 setNotice(
@@ -1040,6 +1064,21 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         }
     }, [status, proceedPastUnsavedChanges, openPickedProject]);
 
+    /** Swaps in a new, empty project: one track, then the master. */
+    const replaceWithNewSong = useCallback(
+        async (signal?: AbortSignal) => {
+            await engine.replaceAudio(new Map(), signal);
+            replaceSong(
+                { tracks: createNewSongTracks(), loop: null, bpm: DEFAULT_BPM },
+                DEFAULT_PROJECT_NAME,
+                null
+            );
+            setStatus("ready");
+            rememberProject({ kind: "new" });
+        },
+        [engine, replaceSong]
+    );
+
     const startNewProject = useCallback(async () => {
         if (isProjectTaskRunning.current) {
             return;
@@ -1048,17 +1087,37 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isProjectTaskRunning.current = true;
 
         try {
-            await engine.replaceAudio(new Map());
-            replaceSong(
-                { tracks: createNewSongTracks(), loop: null, bpm: DEFAULT_BPM },
-                DEFAULT_PROJECT_NAME,
-                null
-            );
+            await replaceWithNewSong();
             setNotice(null);
         } finally {
             isProjectTaskRunning.current = false;
         }
-    }, [engine, replaceSong]);
+    }, [replaceWithNewSong]);
+
+    /**
+     * Opens the project that was open before a reload. A file that was moved,
+     * deleted or can no longer be read leaves a new, empty project instead.
+     */
+    const openRememberedFile = useCallback(
+        async (handle: FileSystemFileHandle, signal?: AbortSignal) => {
+            try {
+                const file = await handle.getFile();
+
+                await loadProject({ file, handle }, signal);
+            } catch (error) {
+                if (signal?.aborted) {
+                    return;
+                }
+
+                console.warn("Couldn't reopen the last project", error);
+                await replaceWithNewSong(signal);
+                setNotice(
+                    `Couldn't open "${getHandleProjectName(handle)}" again, so this is a new project`
+                );
+            }
+        },
+        [loadProject, replaceWithNewSong]
+    );
 
     const newProject = useCallback(() => {
         if (isProjectTaskRunning.current || status !== "ready") {
@@ -1068,23 +1127,49 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         proceedPastUnsavedChanges("start a new project", startNewProject);
     }, [status, proceedPastUnsavedChanges, startNewProject]);
 
+    // Opens what was open before the reload, or the demo the first time.
     useEffect(() => {
         const controller = new AbortController();
+        const { signal } = controller;
 
-        fetchProjectFile(STARTUP_PROJECT_URL, controller.signal)
-            .then((picked) => loadProject(picked, controller.signal))
-            .catch((error: unknown) => {
-                if (!controller.signal.aborted) {
-                    console.error("Failed to load the startup project", error);
-                    setStatus("error");
+        const start = async () => {
+            const remembered = await recallProject();
+
+            signal.throwIfAborted();
+
+            if (remembered?.kind === "new") {
+                await replaceWithNewSong(signal);
+            } else if (remembered?.kind === "file") {
+                const canOpen = await canAccessFile(remembered.handle);
+
+                signal.throwIfAborted();
+
+                if (canOpen) {
+                    await openRememberedFile(remembered.handle, signal);
+                } else {
+                    // Asking for the file again needs a click.
+                    setProjectToReopen(remembered.handle);
                 }
-            });
+            } else {
+                await loadProject(
+                    await fetchProjectFile(STARTUP_PROJECT_URL, signal),
+                    signal
+                );
+            }
+        };
+
+        start().catch((error: unknown) => {
+            if (!signal.aborted) {
+                console.error("Failed to load the startup project", error);
+                setStatus("error");
+            }
+        });
 
         return () => {
             controller.abort();
             engine.unload();
         };
-    }, [engine, loadProject]);
+    }, [engine, loadProject, replaceWithNewSong, openRememberedFile]);
 
     useEffect(() => {
         engine.syncTracks(tracks, timelineSeconds);
@@ -1138,6 +1223,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             // A dialog handles its own keys, such as Enter and Escape.
             const isDialogOpen =
                 isSaving ||
+                projectToReopen !== null ||
                 isBounceDialogOpen ||
                 pendingRemovalId !== null ||
                 pendingAction !== null;
@@ -1233,6 +1319,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         pendingRemovalId,
         pendingAction,
         isSaving,
+        projectToReopen,
         toggleBottomPanel,
         toggleTrackMute,
         toggleTrackSolo,
@@ -1268,6 +1355,33 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             isSaving,
             openProject,
             newProject,
+            projectToReopen: projectToReopen
+                ? getHandleProjectName(projectToReopen)
+                : null,
+            reopenProject: async () => {
+                const handle = projectToReopen;
+
+                setProjectToReopen(null);
+
+                if (!handle) {
+                    return;
+                }
+
+                // Straight from the click, which the browser's prompt needs.
+                const isGranted = await requestFileAccess(handle).catch(
+                    () => false
+                );
+
+                if (isGranted) {
+                    await openRememberedFile(handle);
+                } else {
+                    await replaceWithNewSong();
+                }
+            },
+            declineReopenProject: () => {
+                setProjectToReopen(null);
+                replaceWithNewSong();
+            },
             unsavedChangesAction: pendingAction?.action ?? null,
             saveAndContinue: async () => {
                 if (pendingAction && (await saveProject())) {
@@ -1800,6 +1914,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isSaving,
         openProject,
         newProject,
+        projectToReopen,
+        openRememberedFile,
+        replaceWithNewSong,
         pendingAction,
         bounceSong,
         isBouncing,

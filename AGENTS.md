@@ -44,6 +44,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/audioEncoding.ts`                    | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
 | `lib/daw/project.ts`                          | The `.daw` project format: packing, reading and validating               |
 | `lib/daw/projectFiles.ts`                     | Pickers for projects and bounces, saving over a file, download fallback  |
+| `lib/daw/projectMemory.ts`                    | Remembers the open project's file handle in IndexedDB across reloads     |
 | `lib/daw/effects/effect.ts`                   | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`                 | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/EqGraph.tsx`                 | The EQ display both EQs share: response curve, spectrum, point overlay   |
@@ -67,6 +68,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/RemoveTrackDialog.tsx`     | Confirms deleting a track that holds regions                             |
 | `screens/app/views/UnsavedChangesDialog.tsx`  | Save, Don't Save or Cancel before a new or opened project replaces it    |
 | `screens/app/views/SavingDialog.tsx`          | Covers the app while a save writes; no actions, can't be dismissed       |
+| `screens/app/views/ReopenProjectDialog.tsx`   | Asks to reopen the last project when the browser needs a click for it    |
 
 Each file exports one component. Small private parts only it uses, like a menu's items, sit beside it in the same file. A component with parts of its own gets a folder named after it. Constants that more than one file needs go in `lib/constants.ts`; a constant only one file uses stays in that file. Display formatters go in `lib/daw/format.ts`.
 
@@ -171,7 +173,13 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead. While a save writes, after any save picker has closed, a Saving… dialog with no buttons covers the app; Escape and clicks outside don't close it, and shortcuts wait.
 - **Graphic EQ:** six peaking bands on the same display as the Equalizer, after the Logic Channel EQ. Drag a numbered point sideways for frequency (20 Hz to 20 kHz) and up or down for gain (±24 dB), with Shift for fine control, double-click to reset it, or move it with the arrow keys. Each band's frequency and gain read out under the graph above its Q knob. All six bands are peaks, because Web Audio's shelving filters ignore Q.
 - **Bouncing:** File → Bounce… or Cmd+B opens a dialog: range (whole song or the loop), WAV (16-bit, 24-bit or 32-bit float) or MP3 (128 to 320 kbps), sample rate (44.1, 48 or 96 kHz; MP3 stops at 48), effect tails (up to 20 s, trailing silence trimmed) and normalising to −1 dB. It shows the file name, length and estimated size, and keeps its settings until reload. It renders the mix as heard, faster than real time, without stopping playback, and always asks where to save. Regions are cut at a loop's edges, and peaks over 0 dBFS clip except in 32-bit float.
-- **Startup:** the app opens `public/projects/HIP HOP _ MIX.daw` (`STARTUP_PROJECT_URL`) like any other project, with its name and no unsaved changes. Until it loads the song is just the master, and if it fails the status shows an error. It has no file handle, so the first Cmd+S asks where to save.
+- **Startup:** the app reopens the project that was open before the reload. Browsers don't expose file paths, so opening or saving a project stores its file handle in IndexedDB (`projectMemory.ts`), and File → New, a downloaded save or a project without a handle stores "new". On reload:
+    - a remembered file the page may still read (Chrome's "Allow on every visit") opens straight away;
+    - otherwise the Reopen dialog asks first, as the browser only shows its permission prompt from a click. Reopen asks and opens the file; New Project, Escape or a refused prompt starts empty;
+    - a file that was moved, deleted or can't be read starts a new, empty project, with a notice naming the file;
+    - "new" starts a new, empty project;
+    - nothing remembered (the first visit, or a browser without file handles, such as Firefox or Safari) opens the demo, `public/projects/HIP HOP _ MIX.daw` (`STARTUP_PROJECT_URL`), with no file handle, so its first Cmd+S asks where to save.
+- **While starting** the song is just the master, and if the demo fails the status shows an error. Unsaved changes are still lost on reload; only the file is reopened.
 - **Unsaved changes:** File → New and Open ask first in a dialog styled like the others: Save (focused, so Enter saves), Cancel (Escape) and Don't Save on the left, as on macOS. Save carries on once the file is written; cancelling its picker keeps the question open. Open asks after picking, since the file picker must open straight from the click. Never use `window.confirm` or `alert`.
 - **New** (File → New, no shortcut, as browsers keep Cmd+N) starts "Untitled" with one empty Track 1, selected, and the master, at 120 BPM with no loop, no file handle and no unsaved changes.
 - **Opening** starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.

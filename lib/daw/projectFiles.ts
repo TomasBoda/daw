@@ -50,6 +50,45 @@ const getProjectName = (fileName: string) =>
 export const getPickedProjectName = ({ file }: PickedProjectFile) =>
     getProjectName(file.name);
 
+/** Chromium's permission methods on file handles, which the DOM types lack. */
+interface PermissionedHandle {
+    queryPermission?: (descriptor: {
+        mode: "readwrite";
+    }) => Promise<PermissionState>;
+    requestPermission?: (descriptor: {
+        mode: "readwrite";
+    }) => Promise<PermissionState>;
+}
+
+const READ_AND_WRITE = { mode: "readwrite" } as const;
+
+/** Whether the page may still read the file and save over it without asking. */
+export const canAccessFile = async (handle: FileSystemFileHandle) => {
+    const { queryPermission } = handle as PermissionedHandle;
+
+    return (
+        !queryPermission ||
+        (await queryPermission.call(handle, READ_AND_WRITE)) === "granted"
+    );
+};
+
+/**
+ * Asks to read the file and save over it again, as a reload forgets that.
+ * Browsers only show the prompt from a user gesture, such as a click.
+ */
+export const requestFileAccess = async (handle: FileSystemFileHandle) => {
+    const { requestPermission } = handle as PermissionedHandle;
+
+    return (
+        !requestPermission ||
+        (await requestPermission.call(handle, READ_AND_WRITE)) === "granted"
+    );
+};
+
+/** A remembered file's project name, from its file name. */
+export const getHandleProjectName = (handle: FileSystemFileHandle) =>
+    getProjectName(handle.name);
+
 /**
  * Fetches a project served with the app. It has no file handle, so saving it
  * asks where to save, the way a first save does.
