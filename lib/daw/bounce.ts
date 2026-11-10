@@ -84,6 +84,7 @@ const buildGraph = (
         const fader = new Tone.Channel({
             channelCount: 2,
             volume: track.volume,
+            pan: track.pan,
         }).connect(masterInput);
 
         graph.nodes.push(input, fader);

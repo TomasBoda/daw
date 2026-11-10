@@ -1,10 +1,15 @@
 import { useDaw } from "@/hooks/useDaw";
-import { formatVolume } from "@/lib/daw/timeline";
+import { formatPan, formatVolume } from "@/lib/daw/timeline";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { EffectSlots } from "./EffectSlots";
 import { LevelMeter } from "./LevelMeter";
-import { MuteSoloButtons, TrackName, VolumeSlider } from "./TrackControls";
+import {
+    MuteSoloButtons,
+    PanKnob,
+    TrackName,
+    VolumeSlider,
+} from "./TrackControls";
 
 interface ChannelStripProps {
     track: Track;
@@ -32,6 +37,13 @@ export const ChannelStrip = ({
             onPointerDown={() => selectTrack(track.id)}
         >
             {!isInEffectsPanel && <EffectSlots track={track} />}
+
+            <div className="flex items-center gap-1.5">
+                <PanKnob track={track} className="size-7" />
+                <span className="w-7 font-mono text-[10px] text-muted-foreground tabular-nums">
+                    {!track.isMaster && formatPan(track.pan)}
+                </span>
+            </div>
 
             <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                 {formatVolume(track.volume)}

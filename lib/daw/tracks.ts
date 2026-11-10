@@ -36,6 +36,8 @@ export interface Track {
     effects: EffectInstance[];
     /** Fader position in dB. */
     volume: number;
+    /** From -1 (hard left) to 1 (hard right). The master's stays centred. */
+    pan: number;
     muted: boolean;
     soloed: boolean;
     isImporting: boolean;
@@ -68,6 +70,7 @@ const createTrack = (id: string, name: string, index: number): Track => ({
     regions: [],
     effects: [],
     volume: -12,
+    pan: 0,
     muted: false,
     soloed: false,
     isImporting: false,

@@ -8,6 +8,7 @@ import { LevelMeter } from "./LevelMeter";
 import {
     ImportAudioButton,
     MuteSoloButtons,
+    PanKnob,
     TrackName,
     VolumeSlider,
 } from "./TrackControls";
@@ -96,6 +97,7 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
                         <span className="w-14 shrink-0 text-right font-mono text-[10px] text-muted-foreground tabular-nums">
                             {formatVolume(track.volume)}
                         </span>
+                        <PanKnob track={track} className="size-6" />
                     </div>
                 </div>
             ))}

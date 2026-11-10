@@ -20,6 +20,7 @@ import { getSongEnd } from "@/lib/daw/bounce";
 import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
 import {
     clampBpm,
+    clampPan,
     DEFAULT_BPM,
     getSecondsPerBar,
     getTimelineBars,
@@ -102,6 +103,8 @@ type DawContextType = {
     selectTrack: (trackId: string) => void;
     selectRegion: (trackId: string, regionId: string | null) => void;
     setTrackVolume: (id: string, volume: number) => void;
+    /** Out-of-range values move to the nearest side. */
+    setTrackPan: (id: string, pan: number) => void;
     toggleTrackMute: (id: string) => void;
     toggleTrackSolo: (id: string) => void;
     /** Ignores a name that is empty once trimmed. */
@@ -752,6 +755,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             selectRegion: (trackId, regionId) =>
                 setSelection({ trackId, regionId }),
             setTrackVolume: (id, volume) => updateTrack(id, () => ({ volume })),
+            setTrackPan: (id, pan) =>
+                updateTrack(id, () => ({ pan: clampPan(pan) })),
             toggleTrackMute: (id) =>
                 updateTrack(id, ({ muted }) => ({ muted: !muted })),
             renameTrack: (id, name) => {

@@ -64,7 +64,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 **Signal path:**
 
 ```
-Region players -> track input (Gain) -> effects, in order -> Tone.Channel (fader, solo) -> master input
+Region players -> track input (Gain) -> effects, in order -> Tone.Channel (fader, pan, solo) -> master input
 Master input -> master effects -> Tone.Volume (fader) -> speakers
 ```
 
@@ -123,6 +123,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
 - **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer (open by default) and the effects panel. Only one shows at a time: opening one closes the other, and clicking the open one's button hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. The mixer shrinks before the track lanes drop below 128 px.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
+- **Pan:** a knob in each sidebar row and channel strip, from L100 to R100 and centred by default. Drag up or down (Shift for fine control), use the arrow keys, or double-click to centre. It is Web Audio's stereo panner, so a stereo track is balanced rather than collapsed. The master has no pan, and pan is saved with the project.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
 - **Pause** holds the playhead. **Stop** returns to the last place the playhead was set, or the loop start. **Reset** stops and goes to bar 1.
 - **Play with a loop** always starts at the loop start, including after Pause. Scrubbing the ruler during playback uses `resume` so it doesn't jump.
@@ -186,4 +187,4 @@ When testing from an automated browser pane:
 
 ## Not built yet
 
-Autosave (unsaved work is lost on reload), undo, deleting tracks, track pan, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Autosave (unsaved work is lost on reload), undo, deleting tracks, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

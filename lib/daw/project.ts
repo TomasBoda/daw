@@ -7,7 +7,14 @@ import {
     type Zippable,
 } from "fflate";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
-import { DEFAULT_BPM, MAX_BPM, MIN_BPM, type Loop } from "./timeline";
+import {
+    DEFAULT_BPM,
+    MAX_BPM,
+    MAX_PAN,
+    MIN_BPM,
+    MIN_PAN,
+    type Loop,
+} from "./timeline";
 import {
     createId,
     MASTER_TRACK_ID,
@@ -98,6 +105,7 @@ export const createProjectArchive = async (
             name: track.name,
             color: track.color,
             volume: track.volume,
+            pan: track.pan,
             muted: track.muted,
             soloed: track.soloed,
             isMaster: track.isMaster,
@@ -158,6 +166,17 @@ const readLoop = (value: unknown): Loop | null => {
     const loop = { start: asTime(raw.start), end: asTime(raw.end) };
 
     return loop.end > loop.start ? loop : failInvalid();
+};
+
+/** Projects saved before tracks could pan are centred. */
+const readPan = (value: unknown) => {
+    if (value === undefined) {
+        return 0;
+    }
+
+    const pan = asNumber(value);
+
+    return pan >= MIN_PAN && pan <= MAX_PAN ? pan : failInvalid();
 };
 
 /** Projects saved before tempo could change don't have one. */
@@ -285,6 +304,7 @@ export const readProjectArchive = async (
             regions: isMaster ? [] : asArray(raw.regions).map(readRegion),
             effects: asArray(raw.effects).flatMap(readEffect),
             volume: asNumber(raw.volume),
+            pan: isMaster ? 0 : readPan(raw.pan),
             muted: asBoolean(raw.muted),
             soloed: asBoolean(raw.soloed),
             isImporting: false,

@@ -81,6 +81,23 @@ export const formatClock = (seconds: number) => {
     return `${String(minutes).padStart(2, "0")}:${remainder}`;
 };
 
+export const MIN_PAN = -1;
+export const MAX_PAN = 1;
+
+export const clampPan = (pan: number) =>
+    Math.min(Math.max(pan, MIN_PAN), MAX_PAN);
+
+/** "C" when centred, otherwise the side and how far, out of 100. */
+export const formatPan = (pan: number) => {
+    const amount = Math.round(pan * 100);
+
+    if (amount === 0) {
+        return "C";
+    }
+
+    return amount < 0 ? `L${-amount}` : `R${amount}`;
+};
+
 export const formatVolume = (volume: number) => {
     if (volume <= MIN_VOLUME_DB) {
         return "-∞ dB";

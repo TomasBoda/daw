@@ -44,6 +44,8 @@ interface TrackChannel {
     channel: Tone.Channel | Tone.Volume;
     /** The dB value last sent to the channel, including mute. */
     volume: number;
+    /** The pan last sent to the channel. */
+    pan: number;
     /** Taps the signal after the fader, so it reflects what is really heard. */
     meter: Tone.Analyser;
     /** The peak last reported in dB, and when it was read. */
@@ -196,11 +198,18 @@ export class DawEngine {
                 trackChannel.volume = volume;
             }
 
-            if (
-                trackChannel.channel instanceof Tone.Channel &&
-                trackChannel.channel.solo !== track.soloed
-            ) {
-                trackChannel.channel.solo = track.soloed;
+            if (trackChannel.channel instanceof Tone.Channel) {
+                if (trackChannel.channel.solo !== track.soloed) {
+                    trackChannel.channel.solo = track.soloed;
+                }
+
+                if (trackChannel.pan !== track.pan) {
+                    trackChannel.channel.pan.linearRampTo(
+                        track.pan,
+                        VOLUME_RAMP
+                    );
+                    trackChannel.pan = track.pan;
+                }
             }
 
             this.syncEffects(trackChannel, track.effects);
@@ -443,6 +452,7 @@ export class DawEngine {
             wiredChain: "",
             channel,
             volume: 0,
+            pan: 0,
             meter,
             level: -Infinity,
             levelReadAt: 0,
