@@ -169,6 +169,11 @@ type DawContextType = {
         deltaLanes: number
     ) => void;
     trimRegions: (ranges: Map<string, RegionRange>) => void;
+    /**
+     * Selects exactly these regions, as a selection rectangle does, leaving
+     * the selected tracks alone. The first becomes the main region.
+     */
+    selectRegions: (regionIds: string[]) => void;
     /** See `TrackSelectMode`. Defaults to selecting only this track. */
     selectTrack: (trackId: string, mode?: TrackSelectMode) => void;
     /**
@@ -227,7 +232,10 @@ export type TrackSelectMode = "only" | "toggle" | "keep";
 interface Selection {
     /** The main selected track, which is always among `trackIds`. */
     trackId: string | null;
-    /** When set, this region is always on the main selected track. */
+    /**
+     * The main selected region. Clicking it selects its track too, but one a
+     * selection rectangle picked can be on any track.
+     */
     regionId: string | null;
     trackIds: string[];
     /** The selected regions, which may be on any tracks. */
@@ -305,17 +313,25 @@ const shiftRegions = (
     });
 };
 
-/** The track a region lands on, `deltaLanes` tracks from where it is now. */
-const getShiftedTrackId = (
+/**
+ * Where the selected track goes when regions move `deltaLanes` tracks: along
+ * with the main region when it was on that track, as clicking a region selects
+ * its track. Null leaves it, as for regions a selection rectangle picked.
+ */
+const getFollowingTrackId = (
     tracks: Track[],
-    regionId: string | null,
+    { trackId, regionId }: Selection,
     deltaLanes: number
 ) => {
     const index = tracks.findIndex(({ regions }) =>
         regions.some(({ id }) => id === regionId)
     );
 
-    return index === -1 ? null : (tracks[index + deltaLanes]?.id ?? null);
+    if (index === -1 || tracks[index].id !== trackId) {
+        return null;
+    }
+
+    return tracks[index + deltaLanes]?.id ?? null;
 };
 
 /** A region or track named after its file, without the extension. */
@@ -1473,9 +1489,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     shiftRegions(current, ids, deltaSeconds, deltaLanes, false)
                 );
                 setSelection((current) => {
-                    const toTrackId = getShiftedTrackId(
+                    const toTrackId = getFollowingTrackId(
                         tracks,
-                        current.regionId,
+                        current,
                         deltaLanes
                     );
 
@@ -1505,23 +1521,28 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     )
                 );
                 setSelection((current) => {
-                    const toTrackId = getShiftedTrackId(
+                    const toTrackId = getFollowingTrackId(
                         tracks,
-                        current.regionId,
+                        current,
                         deltaLanes
                     );
                     const mainCopy = current.regionId
                         ? copyIds.get(current.regionId)
                         : undefined;
 
-                    return toTrackId && mainCopy
-                        ? {
-                              trackId: toTrackId,
-                              regionId: mainCopy,
-                              trackIds: [toTrackId],
-                              regionIds: [...copyIds.values()],
-                          }
-                        : current;
+                    if (!mainCopy) {
+                        return current;
+                    }
+
+                    return {
+                        ...current,
+                        ...(toTrackId && {
+                            trackId: toTrackId,
+                            trackIds: [toTrackId],
+                        }),
+                        regionId: mainCopy,
+                        regionIds: [...copyIds.values()],
+                    };
                 });
             },
             trimRegions: (ranges) =>
@@ -1591,6 +1612,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         ? current
                         : selectOnly(trackId);
                 }),
+            selectRegions: (regionIds) =>
+                setSelection((current) => ({
+                    ...current,
+                    regionId: regionIds[0] ?? null,
+                    regionIds,
+                })),
             selectRegion: (trackId, regionId, mode = "only") =>
                 setSelection((current) => {
                     if (mode !== "toggle" || !regionId) {

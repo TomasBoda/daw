@@ -18,6 +18,7 @@ import { RegionClip } from "./RegionClip";
 import { RegionGestureContext, type RegionGesture } from "./RegionGesture";
 import { ScaleContext } from "./ScaleContext";
 import { TimelineRuler } from "./TimelineRuler";
+import { useRegionMarquee } from "./useRegionMarquee";
 
 /** How much one trackpad pinch step zooms. */
 const ZOOM_SENSITIVITY = 0.01;
@@ -29,20 +30,15 @@ interface TracksPanelProps {
 
 /** Its loop strip and ruler stick to the top of the shared scroll container. */
 export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
-    const {
-        tracks,
-        timelineSeconds,
-        bpm,
-        loop,
-        selectedTrackIds,
-        selectRegion,
-    } = useDaw();
+    const { tracks, timelineSeconds, bpm, loop, selectedTrackIds } = useDaw();
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
         DEFAULT_PIXELS_PER_SECOND
     );
     const [regionGesture, setRegionGesture] = useState<RegionGesture | null>(
         null
     );
+    const { marquee, handlers: marqueeHandlers } =
+        useRegionMarquee(pixelsPerSecond);
     const regionGestureValue = useMemo(
         () => ({ gesture: regionGesture, setGesture: setRegionGesture }),
         [regionGesture]
@@ -158,8 +154,9 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                     <TimelineRuler />
 
                     <div
-                        className="relative flex-1 bg-background"
+                        className="relative flex-1 touch-none bg-background select-none"
                         style={getGridStyle(bpm, pixelsPerSecond)}
+                        {...marqueeHandlers}
                     >
                         {loop && (
                             <div
@@ -181,9 +178,6 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                                     selectedTrackIds.includes(track.id) &&
                                         "bg-white/2.5"
                                 )}
-                                onPointerDown={() =>
-                                    selectRegion(track.id, null)
-                                }
                             >
                                 {track.regions.map((region) => (
                                     <RegionClip
@@ -194,6 +188,14 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                                 ))}
                             </div>
                         ))}
+
+                        {marquee && (
+                            <div
+                                aria-hidden
+                                className="pointer-events-none absolute z-10 rounded-[2px] border border-primary/70 bg-primary/12"
+                                style={marquee}
+                            />
+                        )}
 
                         <Playhead />
                     </div>
