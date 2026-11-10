@@ -41,12 +41,14 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
 | `screens/app/AppScreen.tsx`           | Page layout                                                              |
-| `screens/app/views/TopPanel.tsx`      | File menu, transport buttons and position display                        |
+| `screens/app/views/TopPanel.tsx`      | File menu, panel toggles, transport buttons and position display         |
 | `screens/app/views/SidebarPanel.tsx`  | Track headers                                                            |
 | `screens/app/views/TracksPanel.tsx`   | Loop strip, ruler, playhead, lanes, region drag and trim                 |
 | `screens/app/views/BottomPanel.tsx`   | Mixer strips                                                             |
 | `screens/app/views/EffectSlots.tsx`   | Audio FX slots in the mixer                                              |
 | `screens/app/views/EffectWindows.tsx` | Floating effect editor windows                                           |
+| `screens/app/views/EffectsPanel.tsx`  | The selected track's strip and effects side by side, in place of mixer   |
+| `screens/app/views/EffectView.tsx`    | Title bar and fixed-height body shared by windows and the effects panel  |
 | `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
 | `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
 | `screens/app/views/TrackControls.tsx` | Shared mute, solo, volume and import controls                            |
@@ -101,6 +103,7 @@ export const GainEffect = defineEffect({
 });
 ```
 
+- Every effect is `EFFECT_BODY_HEIGHT` (224 px) tall, so effects line up in the effects panel. That fits two rows of knobs; a taller editor is cut off.
 - Without an `Editor`, the window shows a grid of knobs. A custom `Editor` receives ready-made `knobs` to lay out, as in `EqualizerEffect.tsx`.
 - For live readouts, return extra methods from the processor and read them through the editor's `getProcessor` prop.
 - Use `mixParam` for a dry/wet knob, and `step` on a param to make its knob snap.
@@ -113,6 +116,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Tempo and scale:** 30 to 300 whole BPM, starting at 120 and saved with the project. Always 4/4 at 48 px per second, so audio keeps its size and place when the tempo changes and isn't stretched to follow it. The timeline is at least 32 bars, always 8 bars past the last region, and always long enough for the loop.
 - **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
+- **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer (open by default) and the effects panel. Only one shows at a time: opening one closes the other, and clicking the open one's button hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. The mixer shrinks before the track lanes drop below 128 px.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
 - **Pause** holds the playhead. **Stop** returns to the last place the playhead was set, or the loop start. **Reset** stops and goes to bar 1.

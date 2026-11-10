@@ -25,7 +25,7 @@ interface EffectMenuProps {
     children: ReactNode;
 }
 
-const EffectMenu = ({
+export const EffectMenu = ({
     label,
     className,
     onSelect,

@@ -55,6 +55,11 @@ type DawContextType = {
     setBpm: (bpm: number) => void;
     isMetronomeOn: boolean;
     toggleMetronome: () => void;
+    isMixerOpen: boolean;
+    toggleMixer: () => void;
+    /** The panel that shows every effect of the selected track side by side. */
+    isEffectsPanelOpen: boolean;
+    toggleEffectsPanel: () => void;
     status: DawStatus;
     /** A short-lived message about an action that could not be completed. */
     notice: string | null;
@@ -115,6 +120,8 @@ type DawContextType = {
     getTrackLevel: (trackId: string) => number;
 };
 
+type BottomPanel = "mixer" | "effects";
+
 interface Selection {
     trackId: string | null;
     /** When set, this region is always on the selected track. */
@@ -151,6 +158,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [loop, setLoop] = useState<Loop | null>(null);
     const [bpm, setBpm] = useState(DEFAULT_BPM);
     const [isMetronomeOn, setIsMetronomeOn] = useState(false);
+    // Only one panel fits below the tracks, so opening one closes the other.
+    const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>("mixer");
+    const isMixerOpen = bottomPanel === "mixer";
+    const isEffectsPanelOpen = bottomPanel === "effects";
     const copiedRegion = useRef<Region | null>(null);
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
@@ -555,8 +566,15 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         openProject,
     ]);
 
-    const context = useMemo<DawContextType>(
-        () => ({
+    const context = useMemo<DawContextType>(() => {
+        // The panel already shows these, so a new window would only cover it.
+        const isShownInEffectsPanel = (trackId: string) =>
+            isEffectsPanelOpen && selection.trackId === trackId;
+
+        const toggleBottomPanel = (panel: BottomPanel) =>
+            setBottomPanel((current) => (current === panel ? null : panel));
+
+        return {
             tracks,
             timelineBars,
             timelineSeconds,
@@ -564,6 +582,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setBpm: (value) => setBpm(clampBpm(value)),
             isMetronomeOn,
             toggleMetronome: () => setIsMetronomeOn((current) => !current),
+            isMixerOpen,
+            toggleMixer: () => toggleBottomPanel("mixer"),
+            isEffectsPanelOpen,
+            toggleEffectsPanel: () => toggleBottomPanel("effects"),
             status,
             notice,
             projectName,
@@ -682,7 +704,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 const effect = createEffectInstance(type);
 
                 updateEffects(trackId, (effects) => [...effects, effect]);
-                openEffectWindow(effect.id);
+
+                if (!isShownInEffectsPanel(trackId)) {
+                    openEffectWindow(effect.id);
+                }
             },
             replaceEffect: (trackId, effectId, type) => {
                 const replacement = createEffectInstance(type);
@@ -693,7 +718,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     )
                 );
                 closeEffectWindow(effectId);
-                openEffectWindow(replacement.id);
+
+                if (
+                    openEffectIds.includes(effectId) ||
+                    !isShownInEffectsPanel(trackId)
+                ) {
+                    openEffectWindow(replacement.id);
+                }
             },
             removeEffect: (trackId, effectId) => {
                 updateEffects(trackId, (effects) =>
@@ -733,33 +764,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             getWaveform: engine.getWaveform,
             getEffectProcessor: engine.getEffectProcessor,
             getTrackLevel: engine.getTrackLevel,
-        }),
-        [
-            engine,
-            tracks,
-            timelineBars,
-            timelineSeconds,
-            bpm,
-            isMetronomeOn,
-            status,
-            notice,
-            projectName,
-            hasUnsavedChanges,
-            saveProject,
-            saveProjectAs,
-            openProject,
-            selection,
-            openEffectIds,
-            loop,
-            transportState,
-            updateTrack,
-            updateEffects,
-            updateEffect,
-            openEffectWindow,
-            closeEffectWindow,
-            copyRegion,
-        ]
-    );
+        };
+    }, [
+        engine,
+        tracks,
+        timelineBars,
+        timelineSeconds,
+        bpm,
+        isMetronomeOn,
+        isMixerOpen,
+        isEffectsPanelOpen,
+        status,
+        notice,
+        projectName,
+        hasUnsavedChanges,
+        saveProject,
+        saveProjectAs,
+        openProject,
+        selection,
+        openEffectIds,
+        loop,
+        transportState,
+        updateTrack,
+        updateEffects,
+        updateEffect,
+        openEffectWindow,
+        closeEffectWindow,
+        copyRegion,
+    ]);
 
     return (
         <DawContext.Provider value={context}>{children}</DawContext.Provider>

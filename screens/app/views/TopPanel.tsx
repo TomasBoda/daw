@@ -14,7 +14,15 @@ import {
     MAX_BPM,
     MIN_BPM,
 } from "@/lib/daw/timeline";
-import { Metronome, Pause, Play, SkipBack, Square } from "lucide-react";
+import {
+    Blocks,
+    Metronome,
+    Pause,
+    Play,
+    SkipBack,
+    SlidersVertical,
+    Square,
+} from "lucide-react";
 import { ChangeEvent, FocusEvent, KeyboardEvent, useState } from "react";
 
 const statusMessages = {
@@ -107,6 +115,40 @@ const PositionDisplay = () => {
     );
 };
 
+const PanelToggles = () => {
+    const { isMixerOpen, toggleMixer, isEffectsPanelOpen, toggleEffectsPanel } =
+        useDaw();
+
+    return (
+        <>
+            <Button
+                size="icon-sm"
+                variant={isMixerOpen ? "default" : "outline"}
+                aria-label="Mixer"
+                aria-pressed={isMixerOpen}
+                title={isMixerOpen ? "Hide the mixer" : "Show the mixer"}
+                onClick={toggleMixer}
+            >
+                <SlidersVertical />
+            </Button>
+            <Button
+                size="icon-sm"
+                variant={isEffectsPanelOpen ? "default" : "outline"}
+                aria-label="Effects panel"
+                aria-pressed={isEffectsPanelOpen}
+                title={
+                    isEffectsPanelOpen
+                        ? "Hide the selected track's effects"
+                        : "Show the selected track's effects"
+                }
+                onClick={toggleEffectsPanel}
+            >
+                <Blocks />
+            </Button>
+        </>
+    );
+};
+
 const FileMenu = () => {
     const {
         status,
@@ -145,8 +187,9 @@ const FileMenu = () => {
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
+            <PanelToggles />
             <span
-                className="max-w-[min(10rem,calc(50vw-20rem))] truncate text-xs text-muted-foreground"
+                className="max-w-[min(10rem,calc(50vw-25rem))] truncate text-xs text-muted-foreground"
                 title={hasUnsavedChanges ? "Unsaved changes" : undefined}
             >
                 {projectName}

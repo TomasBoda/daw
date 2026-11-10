@@ -1,12 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { useDaw } from "@/hooks/useDaw";
-import type { EffectEditorProps } from "@/lib/daw/effects/effect";
 import { getEffectDefinition } from "@/lib/daw/effects/registry";
 import type { EffectInstance, Track } from "@/lib/daw/tracks";
-import { cn } from "@/lib/utils";
-import { Power, X } from "lucide-react";
-import { PointerEvent, useCallback, useRef, useState } from "react";
-import { EffectKnob } from "./EffectKnob";
+import { X } from "lucide-react";
+import { PointerEvent, useRef, useState } from "react";
+import { EffectBody, EffectTitleBar } from "./EffectView";
 
 const FIRST_WINDOW_POSITION = { x: 280, y: 110 };
 const CASCADE_OFFSET = 32;
@@ -26,12 +24,6 @@ const getNextWindowPosition = () => {
     };
 };
 
-const DefaultEditor = ({ knobs }: EffectEditorProps) => (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-3">
-        {Object.values(knobs)}
-    </div>
-);
-
 interface EffectWindowProps {
     track: Track;
     effect: EffectInstance;
@@ -39,34 +31,10 @@ interface EffectWindowProps {
 }
 
 const EffectWindow = ({ track, effect, stackIndex }: EffectWindowProps) => {
-    const {
-        setEffectValue,
-        toggleEffectBypass,
-        openEffectWindow,
-        closeEffectWindow,
-        getEffectProcessor,
-    } = useDaw();
+    const { openEffectWindow, closeEffectWindow } = useDaw();
     const [position, setPosition] = useState(getNextWindowPosition);
     const dragOffset = useRef({ x: 0, y: 0 });
-    const definition = getEffectDefinition(effect.type);
-    const Editor = definition.Editor ?? DefaultEditor;
-    const getProcessor = useCallback(
-        () => getEffectProcessor(effect.id),
-        [getEffectProcessor, effect.id]
-    );
-    const knobs = Object.fromEntries(
-        Object.entries(definition.params).map(([param, spec]) => [
-            param,
-            <EffectKnob
-                key={param}
-                spec={spec}
-                value={effect.values[param]}
-                onChange={(value) =>
-                    setEffectValue(track.id, effect.id, param, value)
-                }
-            />,
-        ])
-    );
+    const { name } = getEffectDefinition(effect.type);
 
     const handleTitlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) {
@@ -100,50 +68,32 @@ const EffectWindow = ({ track, effect, stackIndex }: EffectWindowProps) => {
     return (
         <div
             role="dialog"
-            aria-label={`${track.name} ${definition.name}`}
+            aria-label={`${track.name} ${name}`}
             className="pointer-events-auto absolute rounded-lg border bg-popover text-popover-foreground shadow-xl"
             style={{ left: position.x, top: position.y, zIndex: stackIndex }}
             onPointerDownCapture={() => openEffectWindow(effect.id)}
         >
-            <div
-                className="flex h-8 cursor-grab touch-none items-center gap-2 rounded-t-lg border-b bg-muted/50 px-1.5 select-none active:cursor-grabbing"
+            <EffectTitleBar
+                track={track}
+                effect={effect}
+                title={`${track.name} · ${name}`}
+                className="cursor-grab touch-none rounded-t-lg active:cursor-grabbing"
                 onPointerDown={handleTitlePointerDown}
                 onPointerMove={handleTitlePointerMove}
             >
                 <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={`Bypass ${definition.name}`}
-                    aria-pressed={effect.bypassed}
-                    title="Bypass"
-                    className={cn(!effect.bypassed && "text-sky-500")}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => toggleEffectBypass(track.id, effect.id)}
-                >
-                    <Power />
-                </Button>
-                <span className="flex-1 truncate text-center text-xs font-medium">
-                    {track.name} · {definition.name}
-                </span>
-                <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={`Close ${definition.name}`}
+                    aria-label={`Close ${name}`}
                     title="Close"
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => closeEffectWindow(effect.id)}
                 >
                     <X />
                 </Button>
-            </div>
+            </EffectTitleBar>
 
-            <div className={cn("p-4", effect.bypassed && "opacity-50")}>
-                <Editor
-                    values={effect.values}
-                    knobs={knobs}
-                    getProcessor={getProcessor}
-                />
-            </div>
+            <EffectBody track={track} effect={effect} />
         </div>
     );
 };

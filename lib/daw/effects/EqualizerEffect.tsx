@@ -65,7 +65,8 @@ const SPECTRUM_FLOOR_DB = -100;
 const SPECTRUM_CEILING_DB = -10;
 
 const CURVE_WIDTH = 416;
-const CURVE_HEIGHT = 112;
+/** Low enough for the editor to fit `EFFECT_BODY_HEIGHT`. */
+const CURVE_HEIGHT = 80;
 const CURVE_RANGE_DB = 30;
 const CURVE_MIN_HZ = 20;
 const CURVE_MAX_HZ = 20000;

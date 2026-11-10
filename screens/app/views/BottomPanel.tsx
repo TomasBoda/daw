@@ -8,20 +8,30 @@ import { MuteSoloButtons, VolumeSlider } from "./TrackControls";
 
 interface ChannelStripProps {
     track: Track;
+    /**
+     * The effects panel shows the effects itself, and only ever holds the
+     * selected track, so its strip has no slots and no selection highlight.
+     */
+    isInEffectsPanel?: boolean;
 }
 
-const ChannelStrip = ({ track }: ChannelStripProps) => {
+export const ChannelStrip = ({
+    track,
+    isInEffectsPanel = false,
+}: ChannelStripProps) => {
     const { selectedTrackId, selectTrack } = useDaw();
 
     return (
         <div
             className={cn(
                 "flex w-24 shrink-0 flex-col items-center gap-2 border-r px-2 py-3",
-                track.id === selectedTrackId && "bg-primary/10"
+                !isInEffectsPanel &&
+                    track.id === selectedTrackId &&
+                    "bg-primary/10"
             )}
             onPointerDown={() => selectTrack(track.id)}
         >
-            <EffectSlots track={track} />
+            {!isInEffectsPanel && <EffectSlots track={track} />}
 
             <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                 {formatVolume(track.volume)}
@@ -51,7 +61,7 @@ export const BottomPanel = () => {
     const { tracks } = useDaw();
 
     return (
-        <div className="flex h-96 w-full shrink-0 overflow-x-auto border-t bg-muted/50">
+        <div className="flex h-96 min-h-72 w-full overflow-x-auto border-t bg-muted/50">
             {tracks.map((track) =>
                 track.isMaster ? (
                     <div
