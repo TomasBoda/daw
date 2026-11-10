@@ -22,6 +22,11 @@ export interface EffectProcessor<K extends string = string> {
     /** Called with all values whenever the user changes one. */
     update: (values: EffectValues<K>) => void;
     dispose: () => void;
+    /**
+     * For an effect that builds itself asynchronously, resolves once it can
+     * process audio. A bounce waits for it, or the start would be dry.
+     */
+    ready?: Promise<unknown>;
 }
 
 export interface EffectEditorProps<

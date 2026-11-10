@@ -62,6 +62,8 @@ export const ReverbEffect = defineEffect({
 
         return {
             ...processor,
+            // The impulse response is generated in the background.
+            ready: reverb.ready,
             dispose: () => {
                 clearTimeout(rebuildTimer);
                 processor.dispose();

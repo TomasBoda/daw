@@ -1,21 +1,32 @@
+import type { AudioFormat } from "./audioEncoding";
 import { PROJECT_EXTENSION } from "./project";
 
-const PICKER_TYPES = [
+interface PickerType {
+    description: string;
+    accept: Record<string, string[]>;
+}
+
+const PROJECT_PICKER_TYPES: PickerType[] = [
     {
         description: "DAW Project",
         accept: { "application/zip": [PROJECT_EXTENSION] },
     },
 ];
 
+const AUDIO_PICKER_TYPES: Record<AudioFormat, PickerType[]> = {
+    wav: [{ description: "WAV Audio", accept: { "audio/wav": [".wav"] } }],
+    mp3: [{ description: "MP3 Audio", accept: { "audio/mpeg": [".mp3"] } }],
+};
+
 // Chromium only, and not yet part of TypeScript's DOM types.
 declare global {
     interface Window {
         showSaveFilePicker?: (options: {
             suggestedName: string;
-            types: typeof PICKER_TYPES;
+            types: PickerType[];
         }) => Promise<FileSystemFileHandle>;
         showOpenFilePicker?: (options: {
-            types: typeof PICKER_TYPES;
+            types: PickerType[];
         }) => Promise<FileSystemFileHandle[]>;
     }
 }
@@ -63,42 +74,46 @@ const downloadFile = (blob: Blob, fileName: string) => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+interface WrittenFile {
+    fileName: string;
+    /** Null when the browser could only download the file. */
+    handle: FileSystemFileHandle | null;
+}
+
 /**
  * Saves over `handle`, or asks where to save when there is no handle yet.
- * Browsers without file access download the project instead. Resolves with
- * null if the user cancels.
+ * Browsers without file access download the file instead. Resolves with null
+ * if the user cancels.
  */
-export const writeProjectFile = async (
-    createArchive: () => Promise<Blob>,
-    projectName: string,
+const writeFile = async (
+    createFile: () => Promise<Blob>,
+    fileName: string,
+    types: PickerType[],
     handle: FileSystemFileHandle | null
-): Promise<SavedProjectFile | null> => {
+): Promise<WrittenFile | null> => {
     if (!window.showSaveFilePicker) {
-        downloadFile(await createArchive(), projectName + PROJECT_EXTENSION);
+        downloadFile(await createFile(), fileName);
 
-        return { name: projectName, handle: null };
+        return { fileName, handle: null };
     }
 
     // The picker and permission prompt need a user gesture, which expires, so
-    // both have to come before the slow part of building the archive.
+    // both have to come before the slow part of creating the file.
     const target =
         handle ??
         (await orCancelled(
-            window.showSaveFilePicker({
-                suggestedName: projectName + PROJECT_EXTENSION,
-                types: PICKER_TYPES,
-            })
+            window.showSaveFilePicker({ suggestedName: fileName, types })
         ));
 
     if (!target) {
         return null;
     }
 
-    // Writes go to a temporary file, so a failure leaves the old project whole.
+    // Writes go to a temporary file, so a failure leaves the old file whole.
     const writable = await target.createWritable();
 
     try {
-        await writable.write(await createArchive());
+        await writable.write(await createFile());
         await writable.close();
     } catch (error) {
         await writable.abort();
@@ -106,8 +121,45 @@ export const writeProjectFile = async (
         throw error;
     }
 
-    return { name: getProjectName(target.name), handle: target };
+    return { fileName: target.name, handle: target };
 };
+
+/** Saves the project, over `handle` when it has been saved before. */
+export const writeProjectFile = async (
+    createArchive: () => Promise<Blob>,
+    projectName: string,
+    handle: FileSystemFileHandle | null
+): Promise<SavedProjectFile | null> => {
+    const written = await writeFile(
+        createArchive,
+        projectName + PROJECT_EXTENSION,
+        PROJECT_PICKER_TYPES,
+        handle
+    );
+
+    return (
+        written && {
+            name: getProjectName(written.fileName),
+            handle: written.handle,
+        }
+    );
+};
+
+/**
+ * Asks where to save a bounce, always as a new file. Resolves with false if
+ * the user cancels.
+ */
+export const writeAudioFile = async (
+    createAudio: () => Promise<Blob>,
+    projectName: string,
+    format: AudioFormat
+) =>
+    (await writeFile(
+        createAudio,
+        `${projectName}.${format}`,
+        AUDIO_PICKER_TYPES[format],
+        null
+    )) !== null;
 
 const pickWithFileInput = () =>
     new Promise<File | null>((resolve) => {
@@ -129,7 +181,7 @@ export const pickProjectFile = async (): Promise<PickedProjectFile | null> => {
     }
 
     const handles = await orCancelled(
-        window.showOpenFilePicker({ types: PICKER_TYPES })
+        window.showOpenFilePicker({ types: PROJECT_PICKER_TYPES })
     );
 
     if (!handles) {

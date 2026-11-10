@@ -1,7 +1,9 @@
 import * as Tone from "tone";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
+import { renderSong } from "./bounce";
 import { Metronome } from "./metronome";
+import { REGION_FADE_SECONDS } from "./regions";
 import { MIN_VOLUME_DB, type Loop } from "./timeline";
 import {
     MASTER_TRACK_ID,
@@ -59,7 +61,6 @@ type Listener = () => void;
 /** Gives Web Audio time to schedule every player on the same sample. */
 const START_DELAY = 0.05;
 const VOLUME_RAMP = 0.02;
-const CLICK_GUARD_FADE = 0.005;
 /** Long enough to see every sample between two animation frames. */
 const METER_SAMPLES = 1024;
 const METER_FALL_DB_PER_SECOND = 30;
@@ -348,6 +349,14 @@ export class DawEngine {
 
     getAudioFile = (audioId: string) => this.audioFiles.get(audioId);
 
+    /** Renders the song as heard, faster than real time, with its tail. */
+    bounce = (tracks: Track[]) =>
+        renderSong(
+            tracks,
+            (audioId) => this.buffers.get(audioId),
+            Tone.getContext().sampleRate
+        );
+
     /**
      * The track's current peak in dB. It jumps up instantly and falls at a
      * fixed rate, however often it is read.
@@ -516,8 +525,8 @@ export class DawEngine {
             voice = {
                 player: new Tone.Player({
                     url: buffer,
-                    fadeIn: CLICK_GUARD_FADE,
-                    fadeOut: CLICK_GUARD_FADE,
+                    fadeIn: REGION_FADE_SECONDS,
+                    fadeOut: REGION_FADE_SECONDS,
                 }).connect(destination),
                 trackId,
                 startTime: region.startTime,

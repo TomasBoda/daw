@@ -35,8 +35,10 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/timeline.ts`                 | Tempo, pixel scale, snapping, timeline length, formatting                |
 | `lib/daw/waveform.ts`                 | Builds the SVG waveform outline from decoded audio                       |
 | `lib/daw/metronome.ts`                | Queues the click on each beat, including across loops                    |
+| `lib/daw/bounce.ts`                   | Renders the whole song offline, mirroring the live signal path           |
+| `lib/daw/audioEncoding.ts`            | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
 | `lib/daw/project.ts`                  | The `.daw` project format: packing, reading and validating               |
-| `lib/daw/projectFiles.ts`             | File pickers, saving over a file, and the download fallback              |
+| `lib/daw/projectFiles.ts`             | Pickers for projects and bounces, saving over a file, download fallback  |
 | `lib/daw/effects/effect.ts`           | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
@@ -107,6 +109,7 @@ export const GainEffect = defineEffect({
 
 - Every effect is `EFFECT_BODY_HEIGHT` (224 px) tall, so effects line up in the effects panel. That fits two rows of knobs; a taller editor is cut off.
 - Without an `Editor`, the window shows a grid of knobs. A custom `Editor` receives ready-made `knobs` to lay out, as in `EqualizerEffect.tsx`.
+- An effect that builds itself asynchronously, like `Tone.Reverb`, must return its `ready` promise, or a bounce starts before it can process audio.
 - For live readouts, return extra methods from the processor and read them through the editor's `getProcessor` prop.
 - Use `mixParam` for a dry/wet knob, and `step` on a param to make its knob snap.
 - `update` receives all values whenever any one changes, so guard setters that are expensive (see below).
@@ -133,6 +136,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.
 - **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead.
+- **Bouncing:** File → Bounce to WAV or MP3 renders the whole song as heard (mute, solo, faders, effects, master) from bar 1 to the end of the last region, plus effect tails up to 20 s with trailing silence trimmed. WAV is 24-bit and MP3 is 320 kbps, both at the audio context's sample rate. It runs faster than real time without stopping playback, always asks where to save, and peaks over 0 dBFS clip.
 - **Opening** asks before discarding unsaved changes, starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
 
 ## Tone.js and Web Audio traps
@@ -153,6 +157,7 @@ Each of these caused or would cause a real bug here.
 - `Tone.Reverb` rebuilds when `decay` or `preDelay` changes, so `ReverbEffect` waits for the knob to settle.
 - LFO setters such as `spread`, and curve setters such as `distortion`, have side effects. Only set them when the value changed.
 - `Tone.Chorus` and `Tone.Tremolo` need `.start()`.
+- Tone nodes are created in the global context, and effects don't take one. `renderSong` switches the global context to the offline one only while it builds the graph synchronously, so live playback never creates nodes in it. Never `await` while it is switched.
 
 ## Verifying changes
 

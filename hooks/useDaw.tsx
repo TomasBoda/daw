@@ -12,8 +12,11 @@ import {
 import {
     getPickedProjectName,
     pickProjectFile,
+    writeAudioFile,
     writeProjectFile,
 } from "@/lib/daw/projectFiles";
+import { encodeAudio, type AudioFormat } from "@/lib/daw/audioEncoding";
+import { getSongEnd } from "@/lib/daw/bounce";
 import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
 import {
     clampBpm,
@@ -69,6 +72,9 @@ type DawContextType = {
     saveProject: () => void;
     saveProjectAs: () => void;
     openProject: () => void;
+    /** Renders the whole song as heard and saves it as an audio file. */
+    bounceSong: (format: AudioFormat) => void;
+    isBouncing: boolean;
     selectedTrackId: string | null;
     selectedRegionId: string | null;
     /** Open effect windows, from the back of the stack to the front. */
@@ -171,6 +177,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const projectHandle = useRef<FileSystemFileHandle | null>(null);
     /** Browsers refuse a second file picker while one is open. */
     const isProjectTaskRunning = useRef(false);
+    const [isBouncing, setIsBouncing] = useState(false);
     const timelineBars = getTimelineBars(tracks, bpm, loop);
     const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
 
@@ -294,6 +301,51 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [saveTo]
     );
     const saveProjectAs = useCallback(() => saveTo(null), [saveTo]);
+
+    const bounceSong = useCallback(
+        async (format: AudioFormat) => {
+            if (isProjectTaskRunning.current || status !== "ready") {
+                return;
+            }
+
+            if (getSongEnd(tracks) === 0) {
+                setNotice("There's no audio to bounce yet");
+
+                return;
+            }
+
+            isProjectTaskRunning.current = true;
+            setNotice(null);
+
+            // Later edits don't change a bounce that has already started.
+            const song = tracks;
+
+            try {
+                await writeAudioFile(
+                    async () => {
+                        setIsBouncing(true);
+
+                        const audio = await engine.bounce(song);
+
+                        if (!audio) {
+                            throw new Error("The song has no audio");
+                        }
+
+                        return encodeAudio(audio, format);
+                    },
+                    projectName,
+                    format
+                );
+            } catch (error) {
+                console.warn("Failed to bounce the song", error);
+                setNotice(`Couldn't bounce "${projectName}"`);
+            } finally {
+                setIsBouncing(false);
+                isProjectTaskRunning.current = false;
+            }
+        },
+        [engine, tracks, status, projectName]
+    );
 
     const openProject = useCallback(async () => {
         if (isProjectTaskRunning.current || status !== "ready") {
@@ -595,6 +647,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             saveProject,
             saveProjectAs,
             openProject,
+            bounceSong,
+            isBouncing,
             selectedTrackId: selection.trackId,
             selectedRegionId: selection.regionId,
             openEffectIds,
@@ -790,6 +844,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         saveProject,
         saveProjectAs,
         openProject,
+        bounceSong,
+        isBouncing,
         selection,
         openEffectIds,
         loop,

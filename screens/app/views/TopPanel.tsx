@@ -157,8 +157,11 @@ const FileMenu = () => {
         saveProject,
         saveProjectAs,
         openProject,
+        bounceSong,
+        isBouncing,
     } = useDaw();
     const isReady = status === "ready";
+    const canBounce = isReady && !isBouncing;
 
     return (
         <div className="absolute left-4 flex items-center gap-2">
@@ -185,6 +188,19 @@ const FileMenu = () => {
                         Save As…
                         <DropdownMenuShortcut>⇧⌘S</DropdownMenuShortcut>
                     </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        disabled={!canBounce}
+                        onClick={() => bounceSong("wav")}
+                    >
+                        Bounce to WAV…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!canBounce}
+                        onClick={() => bounceSong("mp3")}
+                    >
+                        Bounce to MP3…
+                    </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
             <PanelToggles />
@@ -210,10 +226,11 @@ export const TopPanel = () => {
         reset,
         isMetronomeOn,
         toggleMetronome,
+        isBouncing,
     } = useDaw();
     const isReady = status === "ready";
     const isPlaying = transportState === "playing";
-    const statusMessage = statusMessages[status];
+    const statusMessage = isBouncing ? "Bouncing…" : statusMessages[status];
 
     return (
         <div className="relative flex h-20 w-full shrink-0 items-center justify-center gap-6 border-b bg-muted/50 px-4">
