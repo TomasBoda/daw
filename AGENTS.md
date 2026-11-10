@@ -149,6 +149,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Space** toggles play and pause. **Enter** goes to the start and keeps the current play state.
 - **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
+- **Importing many files:** File → Import Audio Files… picks any number of files and adds a track for each, above the master in the order picked, named after the file and with its audio at the playhead. The first new track is selected. The tracks appear at once with the importing spinner while the files decode in parallel; one whose file can't be read is removed again, with a notice naming the file (or counting them).
 - **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead. Cmd+X splits the selected region at the playhead into two pieces that play exactly as before, and selects the right one. Both pieces must be at least 0.25 s, and a notice explains a refused split.
 - **Track names:** double-click a name in the sidebar or a channel strip to edit it in place (a single click only selects the track), styled like the text. Enter or clicking away saves, Escape cancels, and an empty name keeps the old one. The master can't be renamed.
 - **Deleting tracks:** with a track selected and no region, Backspace or Delete removes it, its regions and its effects. A track with regions asks first in a dialog styled like Bounce, where Delete has focus, so Enter confirms and Escape cancels. An empty track goes at once. The track below then takes the selection, or the one above. The master can't be deleted.
@@ -177,6 +178,7 @@ Each of these caused or would cause a real bug here.
 - `Tone.Channel`'s `mute` stores its state in the volume param, so moving a fader would unmute it. Mute by ramping the volume to `-Infinity`.
 - Tone silences every `Channel` that isn't soloed, so the master must stay a plain `Tone.Volume`.
 - `rampTo` is exponential for decibels, which is invalid for negative values. Use `smoothTo` for effect params.
+- `linearRampTo` first swaps a current value of exactly 0 for 1e-7, which throws a RangeError on a param whose maximum is 0, such as a compressor threshold turned all the way up. `smoothTo` holds the current value itself and then ramps, so never call `linearRampTo` directly.
 - Transport position runs ahead of the audio by `lookAhead`, so the engine sets it to 0. As a result Transport events fire slightly late, so don't use `Transport.loop` or `sync()` for audio.
 - Use `player.stop(when)` when restarting, so the old audio runs right up to the new start and leaves no gap.
 - The engine calls `processor.output.disconnect()` when rewiring a chain. Taps such as analysers must hang off an earlier node, or they get cut.

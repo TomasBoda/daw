@@ -139,6 +139,11 @@ type DawContextType = {
     splitSelectedRegion: () => void;
     hasCopiedRegion: boolean;
     importAudio: (trackId: string, file: File) => Promise<void>;
+    /**
+     * Adds a track for each file, named after it and in the order given, with
+     * its audio at the playhead. Tracks whose file can't be read go again.
+     */
+    importAudioFiles: (files: File[]) => Promise<void>;
     moveRegion: (
         regionId: string,
         toTrackId: string,
@@ -206,6 +211,9 @@ const NOTICE_DURATION = 4000;
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
+
+/** A region or track named after its file, without the extension. */
+const getAudioName = (file: File) => file.name.replace(/\.[^.]+$/, "");
 
 const isTextEntry = (target: EventTarget | null) =>
     target instanceof HTMLElement &&
@@ -1063,7 +1071,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             {
                                 id: regionId,
                                 audioId,
-                                name: file.name.replace(/\.[^.]+$/, ""),
+                                name: getAudioName(file),
                                 startTime: findFreeStart(
                                     regions,
                                     position,
@@ -1080,6 +1088,96 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     updateTrack(trackId, () => ({ isImporting: false }));
                     setNotice(`Couldn't read "${file.name}" as audio`);
                 }
+            },
+            importAudioFiles: async (files) => {
+                if (files.length === 0) {
+                    return;
+                }
+
+                const position = engine.getPosition();
+                const imports = files.map((file) => ({
+                    file,
+                    trackId: createId("track"),
+                    audioId: createId("audio"),
+                    regionId: createId("region"),
+                }));
+
+                setNotice(null);
+                // Before the master, which always stays last.
+                setTracks((current) => [
+                    ...current.slice(0, -1),
+                    ...imports.map(({ file, trackId }, index) => ({
+                        ...createEmptyTrack(
+                            trackId,
+                            current.length - 1 + index
+                        ),
+                        name: getAudioName(file),
+                        isImporting: true,
+                    })),
+                    current[current.length - 1],
+                ]);
+                setSelection({ trackId: imports[0].trackId, regionId: null });
+
+                const isImported = await Promise.all(
+                    imports.map(
+                        async ({ file, trackId, audioId, regionId }) => {
+                            try {
+                                const duration = await engine.importAudio(
+                                    audioId,
+                                    file
+                                );
+
+                                updateTrack(trackId, () => ({
+                                    isImporting: false,
+                                    regions: [
+                                        {
+                                            id: regionId,
+                                            audioId,
+                                            name: getAudioName(file),
+                                            startTime: position,
+                                            audioOffset: 0,
+                                            duration,
+                                            audioDuration: duration,
+                                        },
+                                    ],
+                                }));
+
+                                return true;
+                            } catch (error) {
+                                console.warn("Failed to import audio", error);
+
+                                return false;
+                            }
+                        }
+                    )
+                );
+                const failed = imports.filter((_, index) => !isImported[index]);
+
+                if (failed.length === 0) {
+                    return;
+                }
+
+                const failedIds = new Set(failed.map(({ trackId }) => trackId));
+                const firstImported = imports.find(
+                    (_, index) => isImported[index]
+                );
+
+                setTracks((current) =>
+                    current.filter(({ id }) => !failedIds.has(id))
+                );
+                setSelection((current) =>
+                    current.trackId && failedIds.has(current.trackId)
+                        ? {
+                              trackId: firstImported?.trackId ?? null,
+                              regionId: null,
+                          }
+                        : current
+                );
+                setNotice(
+                    failed.length === 1
+                        ? `Couldn't read "${failed[0].file.name}" as audio`
+                        : `Couldn't read ${failed.length} of the files as audio`
+                );
             },
             moveRegion: (regionId, toTrackId, startTime) => {
                 setTracks((current) => {

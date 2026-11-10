@@ -89,16 +89,29 @@ export const createSerialProcessor = <K extends string>(
 
 const SMOOTHING_SECONDS = 0.02;
 
+/** The parts of a Tone `Param` or `Signal` that `smoothTo` uses. */
+interface SmoothableParam<T> {
+    now: () => number;
+    getValueAtTime: (time: number) => T;
+    setValueAtTime: (value: T, time: number) => unknown;
+    cancelAndHoldAtTime: (time: number) => unknown;
+    linearRampToValueAtTime: (value: number, endTime: number) => unknown;
+}
+
 /**
  * Moves an audio param without clicks. Tone's `rampTo` is exponential for
  * decibels, which is invalid for the negative values filters and compressors
- * use.
+ * use. Its `linearRampTo` swaps a current value of exactly 0 for 1e-7 first,
+ * which throws on a param whose maximum is 0, such as a threshold turned all
+ * the way up. So this holds the current value itself, then ramps.
  */
-export const smoothTo = (
-    param: { linearRampTo: (value: number, rampTime: number) => unknown },
-    value: number
-) => {
-    param.linearRampTo(value, SMOOTHING_SECONDS);
+export const smoothTo = <T>(param: SmoothableParam<T>, value: number) => {
+    const now = param.now();
+    const current = param.getValueAtTime(now);
+
+    param.cancelAndHoldAtTime(now);
+    param.setValueAtTime(current, now);
+    param.linearRampToValueAtTime(value, now + SMOOTHING_SECONDS);
 };
 
 /** The dry/wet balance knob, which most effects share. */

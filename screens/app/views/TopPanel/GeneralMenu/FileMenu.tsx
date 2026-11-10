@@ -7,6 +7,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
+import { ChangeEvent, useRef } from "react";
 import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
 // No ⌘N, as browsers keep it for a new window and pages can't claim it.
@@ -79,25 +80,67 @@ const BounceButton = () => {
     );
 };
 
-/** Starting, opening, saving and bouncing the project. */
-export const FileMenu = () => (
-    <DropdownMenu>
-        <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
-            File
-        </DropdownMenuTrigger>
+interface ImportButtonProps {
+    onSelect: () => void;
+}
 
-        <DropdownMenuContent className="w-52">
-            <NewButton />
-            <OpenButton />
+const ImportButton = ({ onSelect }: ImportButtonProps) => {
+    const daw = useDaw();
 
-            <DropdownMenuSeparator />
+    return (
+        <DropdownMenuItem disabled={daw.status !== "ready"} onClick={onSelect}>
+            Import Audio Files…
+        </DropdownMenuItem>
+    );
+};
 
-            <SaveButton />
-            <SaveAsButton />
+/** Starting, opening, importing into, saving and bouncing the project. */
+export const FileMenu = () => {
+    const daw = useDaw();
+    // Outside the menu, so it still exists after the menu closes.
+    const inputRef = useRef<HTMLInputElement>(null);
 
-            <DropdownMenuSeparator />
+    const handleFilesChange = (event: ChangeEvent<HTMLInputElement>) => {
+        const files = [...(event.target.files ?? [])];
 
-            <BounceButton />
-        </DropdownMenuContent>
-    </DropdownMenu>
-);
+        // Without this, picking the same files again would not fire a change.
+        event.target.value = "";
+        daw.importAudioFiles(files);
+    };
+
+    return (
+        <>
+            <input
+                ref={inputRef}
+                type="file"
+                accept="audio/*"
+                multiple
+                className="hidden"
+                onChange={handleFilesChange}
+            />
+            <DropdownMenu>
+                <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
+                    File
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent className="w-52">
+                    <NewButton />
+                    <OpenButton />
+
+                    <DropdownMenuSeparator />
+
+                    <ImportButton onSelect={() => inputRef.current?.click()} />
+
+                    <DropdownMenuSeparator />
+
+                    <SaveButton />
+                    <SaveAsButton />
+
+                    <DropdownMenuSeparator />
+
+                    <BounceButton />
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </>
+    );
+};
