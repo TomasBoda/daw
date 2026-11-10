@@ -51,7 +51,7 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/EffectView.tsx`    | Title bar and fixed-height body shared by windows and the effects panel  |
 | `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
 | `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
-| `screens/app/views/TrackControls.tsx` | Shared mute, solo, volume and import controls                            |
+| `screens/app/views/TrackControls.tsx` | Shared name, mute, solo, volume and import controls                      |
 
 ## Architecture
 
@@ -125,6 +125,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
 - **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead.
+- **Track names:** double-click a name in the sidebar or a channel strip to edit it in place (a single click only selects the track), styled like the text. Enter or clicking away saves, Escape cancels, and an empty name keeps the old one. The master can't be renamed.
 - **Selection:** single region and single track. Selecting a region also selects its track.
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.

@@ -8,6 +8,7 @@ import { LevelMeter } from "./LevelMeter";
 import {
     ImportAudioButton,
     MuteSoloButtons,
+    TrackName,
     VolumeSlider,
 } from "./TrackControls";
 
@@ -60,9 +61,10 @@ export const SidebarPanel = ({ scrollRef, onScroll }: SidebarPanelProps) => {
                                 className="size-2.5 shrink-0 rounded-full"
                                 style={{ backgroundColor: track.color }}
                             />
-                            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                                {track.name}
-                            </span>
+                            <TrackName
+                                track={track}
+                                className="min-w-0 flex-1 truncate text-sm font-medium"
+                            />
                             <ImportAudioButton track={track} />
                             <MuteSoloButtons track={track} />
                         </div>

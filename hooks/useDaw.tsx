@@ -98,6 +98,8 @@ type DawContextType = {
     setTrackVolume: (id: string, volume: number) => void;
     toggleTrackMute: (id: string) => void;
     toggleTrackSolo: (id: string) => void;
+    /** Ignores a name that is empty once trimmed. */
+    renameTrack: (id: string, name: string) => void;
     addEffect: (trackId: string, type: string) => void;
     replaceEffect: (trackId: string, effectId: string, type: string) => void;
     removeEffect: (trackId: string, effectId: string) => void;
@@ -698,6 +700,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setTrackVolume: (id, volume) => updateTrack(id, () => ({ volume })),
             toggleTrackMute: (id) =>
                 updateTrack(id, ({ muted }) => ({ muted: !muted })),
+            renameTrack: (id, name) => {
+                const trimmed = name.trim();
+
+                if (trimmed) {
+                    updateTrack(id, () => ({ name: trimmed }));
+                }
+            },
             toggleTrackSolo: (id) =>
                 updateTrack(id, ({ soloed }) => ({ soloed: !soloed })),
             addEffect: (trackId, type) => {

@@ -4,7 +4,7 @@ import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { EffectSlots } from "./EffectSlots";
 import { LevelMeter } from "./LevelMeter";
-import { MuteSoloButtons, VolumeSlider } from "./TrackControls";
+import { MuteSoloButtons, TrackName, VolumeSlider } from "./TrackControls";
 
 interface ChannelStripProps {
     track: Track;
@@ -49,9 +49,10 @@ export const ChannelStrip = ({
                     className="size-2 shrink-0 rounded-full"
                     style={{ backgroundColor: track.color }}
                 />
-                <span className="truncate text-xs font-medium">
-                    {track.name}
-                </span>
+                <TrackName
+                    track={track}
+                    className="min-w-0 truncate text-xs font-medium"
+                />
             </div>
         </div>
     );
