@@ -184,6 +184,7 @@ export class DawEngine {
     syncTracks(tracks: Track[], timelineSeconds: number) {
         this.timelineSeconds = timelineSeconds;
         this.removeDeletedRegions(tracks);
+        this.removeDeletedChannels(tracks);
 
         for (const track of tracks) {
             const trackChannel = this.getChannel(track.id);
@@ -358,13 +359,12 @@ export class DawEngine {
 
     getAudioFile = (audioId: string) => this.audioFiles.get(audioId);
 
-    /** Renders the song as heard, faster than real time, with its tail. */
-    bounce = (tracks: Track[]) =>
-        renderSong(
-            tracks,
-            (audioId) => this.buffers.get(audioId),
-            Tone.getContext().sampleRate
-        );
+    /** Renders part of the song as heard, faster than real time. */
+    bounce = (tracks: Track[], options: Parameters<typeof renderSong>[2]) =>
+        renderSong(tracks, (audioId) => this.buffers.get(audioId), options);
+
+    /** The rate audio is decoded and played at, and bounces default to. */
+    getSampleRate = () => Tone.getContext().sampleRate;
 
     /**
      * The track's current peak in dB. It jumps up instantly and falls at a
@@ -565,6 +565,32 @@ export class DawEngine {
             voice.duration = region.duration;
             this.rescheduleVoice(voice);
         }
+    }
+
+    /** Frees the channel and effects of every track that was removed. */
+    private removeDeletedChannels(tracks: Track[]) {
+        const trackIds = new Set(tracks.map(({ id }) => id));
+
+        this.channels.forEach((trackChannel, trackId) => {
+            if (trackIds.has(trackId) || trackId === MASTER_TRACK_ID) {
+                return;
+            }
+
+            trackChannel.effects.forEach(({ processor }) =>
+                processor.dispose()
+            );
+            trackChannel.input.dispose();
+
+            // Disposing a soloed channel drops it from Tone's solo list without
+            // telling the others, which would stay silent. Unsoloing does.
+            if (trackChannel.channel instanceof Tone.Channel) {
+                trackChannel.channel.solo = false;
+            }
+
+            trackChannel.channel.dispose();
+            trackChannel.meter.dispose();
+            this.channels.delete(trackId);
+        });
     }
 
     private removeDeletedRegions(tracks: Track[]) {

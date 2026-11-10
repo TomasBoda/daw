@@ -14,7 +14,7 @@ import {
     type Loop,
 } from "@/lib/daw/timeline";
 import {
-    LOOP_COLOR,
+    isTrackSilenced,
     type Region,
     type RegionRange,
     type Track,
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { SIDEBAR_WIDTH } from "./SidebarPanel";
 import {
     ComponentProps,
+    CSSProperties,
     PointerEvent,
     ReactNode,
     RefObject,
@@ -39,10 +40,24 @@ const COPY_DRAG_THRESHOLD = 4;
 /** How far the pointer must travel before a press counts as a drag. */
 const LOOP_DRAG_THRESHOLD = 4;
 
+const getBarPixels = (bpm: number) => getSecondsPerBar(bpm) * PIXELS_PER_SECOND;
+const getBeatPixels = (bpm: number) =>
+    getSecondsPerBeat(bpm) * PIXELS_PER_SECOND;
+
+/** Bar lines, with fainter beat lines between them. */
 const getGridStyle = (bpm: number) => ({
     backgroundImage:
-        "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to right, color-mix(in oklch, var(--border) 40%, transparent) 1px, transparent 1px)",
-    backgroundSize: `${getSecondsPerBar(bpm) * PIXELS_PER_SECOND}px 100%, ${getSecondsPerBeat(bpm) * PIXELS_PER_SECOND}px 100%`,
+        "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px), linear-gradient(to right, oklch(1 0 0 / 2.5%) 1px, transparent 1px)",
+    backgroundSize: `${getBarPixels(bpm)}px 100%, ${getBeatPixels(bpm)}px 100%`,
+});
+
+/** Short beat ticks along the bottom of the ruler. */
+const getRulerTicksStyle = (bpm: number) => ({
+    backgroundImage:
+        "linear-gradient(to right, oklch(1 0 0 / 16%) 1px, transparent 1px)",
+    backgroundSize: `${getBeatPixels(bpm)}px 5px`,
+    backgroundPosition: "0 100%",
+    backgroundRepeat: "repeat-x",
 });
 
 const useSnap = () => {
@@ -61,7 +76,7 @@ const Playhead = ({ children }: PlayheadProps) => {
 
     return (
         <div
-            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-white drop-shadow-[0_0_1px_rgb(0_0_0/0.8)]"
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-playhead shadow-[0_0_6px_oklch(1_0_0/0.45),0_0_1px_oklch(0_0_0/0.9)]"
             style={{
                 transform: `translateX(${position * PIXELS_PER_SECOND}px)`,
             }}
@@ -246,7 +261,7 @@ const LoopBar = () => {
     return (
         <div
             title="Drag to create a loop. Drag a loop to move it, click it to remove it"
-            className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-background select-none"
+            className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-surface select-none"
             style={getGridStyle(bpm)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -256,9 +271,8 @@ const LoopBar = () => {
             {shownLoop && (
                 <div
                     data-slot="loop"
-                    className="absolute inset-y-px cursor-grab rounded-xs border border-black/25 active:cursor-grabbing"
+                    className="absolute inset-y-0.5 cursor-grab rounded-[3px] bg-loop/85 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)] ring-1 ring-black/40 active:cursor-grabbing"
                     style={{
-                        backgroundColor: LOOP_COLOR,
                         left: shownLoop.start * PIXELS_PER_SECOND,
                         width:
                             (shownLoop.end - shownLoop.start) *
@@ -309,7 +323,8 @@ const TimelineRuler = () => {
 
     return (
         <div
-            className="sticky top-3.5 z-20 h-8 shrink-0 cursor-pointer touch-none border-b bg-background select-none"
+            className="sticky top-3.5 z-20 h-8 shrink-0 cursor-pointer touch-none border-b bg-surface shadow-[0_1px_0_oklch(0_0_0/0.3)] select-none"
+            style={getRulerTicksStyle(bpm)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
@@ -318,17 +333,24 @@ const TimelineRuler = () => {
             {Array.from({ length: timelineBars }, (_, bar) => (
                 <span
                     key={bar}
-                    className="absolute bottom-1 border-l pl-1 font-mono text-[10px] text-muted-foreground"
-                    style={{
-                        left: bar * getSecondsPerBar(bpm) * PIXELS_PER_SECOND,
-                    }}
+                    className="absolute inset-y-0 flex items-start border-l border-white/14 pt-1 pl-1.5 font-mono text-[10px] leading-none font-medium text-muted-foreground"
+                    style={{ left: bar * getBarPixels(bpm) }}
                 >
                     {bar + 1}
                 </span>
             ))}
 
             <Playhead>
-                <div className="absolute top-0 left-1/2 size-0 -translate-x-1/2 border-x-[6px] border-t-8 border-x-transparent border-t-white" />
+                <svg
+                    aria-hidden
+                    viewBox="0 0 11 13"
+                    className="absolute top-0.5 left-1/2 h-[13px] w-[11px] -translate-x-1/2 drop-shadow-[0_1px_2px_oklch(0_0_0/0.6)]"
+                >
+                    <path
+                        d="M1.5 0.5h8a1 1 0 0 1 1 1v6.2a1 1 0 0 1-.3.7L6.2 12.1a1 1 0 0 1-1.4 0L.8 8.4a1 1 0 0 1-.3-.7V1.5a1 1 0 0 1 1-1z"
+                        className="fill-playhead"
+                    />
+                </svg>
             </Playhead>
         </div>
     );
@@ -351,10 +373,10 @@ const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
     }
 
     return (
-        <div className="absolute inset-x-0 top-5 bottom-0.5 overflow-hidden">
+        <div className="absolute inset-x-0 top-[18px] bottom-px overflow-hidden">
             <svg
                 aria-hidden
-                className="size-full fill-black/50"
+                className="size-full fill-(--region) opacity-90"
                 viewBox={`${visibleStart} 0 ${visibleWidth} 2`}
                 preserveAspectRatio="none"
                 style={{ transform: `scaleY(${volumeToGain(volume)})` }}
@@ -381,25 +403,41 @@ const RegionBlock = ({
     className,
     children,
     ...props
-}: RegionBlockProps) => (
-    <div
-        className={cn(
-            "absolute inset-y-1 touch-none overflow-hidden rounded-sm border border-black/25 px-2 py-1 text-xs font-medium text-black/80 shadow-xs select-none",
-            className
-        )}
-        style={{
-            left: startTime * PIXELS_PER_SECOND,
-            width: region.duration * PIXELS_PER_SECOND,
-            transform: `translateY(${laneOffset}px)`,
-            backgroundColor: track.color,
-        }}
-        {...props}
-    >
-        {region.name}
-        <RegionWaveform region={region} volume={track.volume} />
-        {children}
-    </div>
-);
+}: RegionBlockProps) => {
+    const { tracks } = useDaw();
+
+    return (
+        <div
+            className={cn(
+                "absolute inset-y-1 touch-none overflow-hidden rounded-[5px] border border-[color-mix(in_oklch,var(--region)_55%,black)] bg-[color-mix(in_oklch,var(--region)_24%,var(--background))] shadow-[0_1px_2px_oklch(0_0_0/0.4)] select-none",
+                isTrackSilenced(track, tracks) && "opacity-45 saturate-[0.35]",
+                className
+            )}
+            style={
+                {
+                    left: startTime * PIXELS_PER_SECOND,
+                    width: region.duration * PIXELS_PER_SECOND,
+                    transform: `translateY(${laneOffset}px)`,
+                    "--region": track.color,
+                } as CSSProperties
+            }
+            {...props}
+        >
+            <div className="flex h-[17px] items-center truncate bg-(--region) px-1.5 text-[11px] leading-none font-semibold text-black/75">
+                {region.name}
+            </div>
+            <RegionWaveform region={region} volume={track.volume} />
+            {children}
+        </div>
+    );
+};
+
+/**
+ * Drawn inside the region's edges, on a layer above its name bar and
+ * waveform, so selecting never makes a region look bigger.
+ */
+const SELECTED_REGION_OUTLINE =
+    "after:pointer-events-none after:absolute after:inset-0 after:rounded-[4px] after:ring-[1.5px] after:ring-white after:ring-inset";
 
 type TrimEdge = "start" | "end";
 
@@ -411,7 +449,7 @@ const TrimHandle = ({ edge }: TrimHandleProps) => (
     <div
         data-trim-edge={edge}
         className={cn(
-            "absolute inset-y-0 w-[min(8px,25%)] cursor-ew-resize hover:bg-black/25",
+            "absolute inset-y-0 w-[min(8px,25%)] cursor-ew-resize transition-colors hover:bg-white/20",
             edge === "start" ? "left-0" : "right-0"
         )}
     />
@@ -603,7 +641,7 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
                 className={cn(
                     getCursorClass(),
                     region.id === selectedRegionId &&
-                        "z-1 ring-2 ring-foreground"
+                        cn("z-1", SELECTED_REGION_OUTLINE)
                 )}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -620,7 +658,10 @@ const RegionClip = ({ track, region }: RegionClipProps) => {
                     track={dragTrack}
                     startTime={startTime}
                     laneOffset={laneOffset}
-                    className="pointer-events-none z-1 ring-2 ring-foreground"
+                    className={cn(
+                        "pointer-events-none z-1 opacity-80",
+                        SELECTED_REGION_OUTLINE
+                    )}
                 />
             )}
         </>
@@ -634,8 +675,14 @@ interface TracksPanelProps {
 
 /** Its loop strip and ruler stick to the top of the shared scroll container. */
 export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
-    const { tracks, timelineSeconds, bpm, selectedTrackId, selectRegion } =
-        useDaw();
+    const {
+        tracks,
+        timelineSeconds,
+        bpm,
+        loop,
+        selectedTrackId,
+        selectRegion,
+    } = useDaw();
 
     return (
         <>
@@ -646,13 +693,28 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                 <LoopBar />
                 <TimelineRuler />
 
-                <div className="relative flex-1" style={getGridStyle(bpm)}>
+                <div
+                    className="relative flex-1 bg-background"
+                    style={getGridStyle(bpm)}
+                >
+                    {loop && (
+                        <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
+                            style={{
+                                left: loop.start * PIXELS_PER_SECOND,
+                                width:
+                                    (loop.end - loop.start) * PIXELS_PER_SECOND,
+                            }}
+                        />
+                    )}
                     {tracks.map((track) => (
                         <div
                             key={track.id}
                             className={cn(
-                                "relative h-20 border-b",
-                                track.id === selectedTrackId && "bg-primary/5"
+                                "relative h-20 border-b border-white/5",
+                                track.id === selectedTrackId &&
+                                    "bg-white/[0.025]"
                             )}
                             onPointerDown={() => selectRegion(track.id, null)}
                         >

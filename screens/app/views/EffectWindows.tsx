@@ -69,7 +69,7 @@ const EffectWindow = ({ track, effect, stackIndex }: EffectWindowProps) => {
         <div
             role="dialog"
             aria-label={`${track.name} ${name}`}
-            className="pointer-events-auto absolute rounded-lg border bg-popover text-popover-foreground shadow-xl"
+            className="pointer-events-auto absolute overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-[0_18px_60px_oklch(0_0_0/0.55)] ring-1 ring-white/10"
             style={{ left: position.x, top: position.y, zIndex: stackIndex }}
             onPointerDownCapture={() => openEffectWindow(effect.id)}
         >

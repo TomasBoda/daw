@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # DAW project guide
 
-A browser DAW modelled on Logic Pro. Built with Next.js 16, React 19, TypeScript, Tone.js 15, Tailwind 4 and shadcn (`base-vega` style, built on Base UI rather than Radix). The app lives at `/app`; `/` is still a placeholder page.
+**Nocturne**, a browser DAW modelled on Logic Pro, with its own dark-only visual identity (see [Visual identity](#visual-identity)). Built with Next.js 16, React 19, TypeScript, Tone.js 15, Tailwind 4 and shadcn (`base-vega` style, built on Base UI rather than Radix). The app lives at `/app`; `/` is still a placeholder page.
 
 ## Commands
 
@@ -43,7 +43,11 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
 | `screens/app/AppScreen.tsx`           | Page layout                                                              |
-| `screens/app/views/TopPanel.tsx`      | File menu, panel toggles, transport buttons and position display         |
+| `screens/app/views/TopPanel.tsx`      | Control bar: brand, File menu, panel toggles, transport and display      |
+| `screens/app/views/RemoveTrackDialog.tsx` | Confirms deleting a track that holds regions                      |
+| `screens/app/views/BounceDialog.tsx`  | The Bounce dialog: range, format, quality, rate, tails and normalising   |
+| `screens/app/views/SegmentedControl.tsx` | Radio-group style segmented choice, used by the Bounce dialog         |
+| `components/BrandMark.tsx`            | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
 | `screens/app/views/SidebarPanel.tsx`  | Track headers                                                            |
 | `screens/app/views/TracksPanel.tsx`   | Loop strip, ruler, playhead, lanes, region drag and trim                 |
 | `screens/app/views/BottomPanel.tsx`   | Mixer strips                                                             |
@@ -53,7 +57,8 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/EffectView.tsx`    | Title bar and fixed-height body shared by windows and the effects panel  |
 | `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
 | `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
-| `screens/app/views/TrackControls.tsx` | Shared name, mute, solo, volume and import controls                      |
+| `screens/app/views/useTrackDrag.ts`   | Drag to reorder tracks, shared by the sidebar and the mixer              |
+| `screens/app/views/TrackControls.tsx` | Shared track menu, name, mute, solo, pan and volume controls             |
 
 ## Architecture
 
@@ -133,11 +138,16 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
 - **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead.
 - **Track names:** double-click a name in the sidebar or a channel strip to edit it in place (a single click only selects the track), styled like the text. Enter or clicking away saves, Escape cancels, and an empty name keeps the old one. The master can't be renamed.
+- **Deleting tracks:** with a track selected and no region, Backspace or Delete removes it, its regions and its effects. A track with regions asks first in a dialog styled like Bounce, where Delete has focus, so Enter confirms and Escape cancels. An empty track goes at once. The track below then takes the selection, or the one above. The master can't be deleted.
+- **Track menu:** the ⋯ button on each track header (not the master) offers Import Audio File…, Duplicate Track and Delete Track. Duplicate adds "<name> copy" right below, selected, with the same colour, fader, pan, mute, solo and independent copies of its effects, but no regions. Delete Track works exactly like Backspace, through `requestTrackRemoval`.
+- **Track keys:** with a track selected, M toggles mute and S toggles solo, as in Logic. The master has no solo.
+- **Reordering tracks:** drag a track header in the sidebar up or down, or a channel strip in the mixer sideways, by its name or empty space (controls keep their own gestures). A violet line shows where it lands, near the ends the list scrolls, and Escape cancels. The lanes, mixer and sidebar follow one order, and the master stays last.
+- **Muted and soloed-out tracks** fade their regions (`isTrackSilenced`): a muted track, or any track that isn't soloed while another is.
 - **Selection:** single region and single track. Selecting a region also selects its track.
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.
 - **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead.
-- **Bouncing:** File → Bounce to WAV or MP3 renders the whole song as heard (mute, solo, faders, effects, master) from bar 1 to the end of the last region, plus effect tails up to 20 s with trailing silence trimmed. WAV is 24-bit and MP3 is 320 kbps, both at the audio context's sample rate. It runs faster than real time without stopping playback, always asks where to save, and peaks over 0 dBFS clip.
+- **Bouncing:** File → Bounce… or Cmd+B opens a dialog: range (whole song or the loop), WAV (16-bit, 24-bit or 32-bit float) or MP3 (128 to 320 kbps), sample rate (44.1, 48 or 96 kHz; MP3 stops at 48), effect tails (up to 20 s, trailing silence trimmed) and normalising to −1 dB. It shows the file name, length and estimated size, and keeps its settings until reload. It renders the mix as heard, faster than real time, without stopping playback, and always asks where to save. Regions are cut at a loop's edges, and peaks over 0 dBFS clip except in 32-bit float.
 - **Opening** asks before discarding unsaved changes, starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
 
 ## Tone.js and Web Audio traps
@@ -158,6 +168,7 @@ Each of these caused or would cause a real bug here.
 - `Tone.Reverb` rebuilds when `decay` or `preDelay` changes, so `ReverbEffect` waits for the knob to settle.
 - LFO setters such as `spread`, and curve setters such as `distortion`, have side effects. Only set them when the value changed.
 - `Tone.Chorus` and `Tone.Tremolo` need `.start()`.
+- Disposing a soloed `Tone.Channel` drops it from Tone's solo list without updating the other channels, which stay silent. Set `solo = false` before disposing, as `removeDeletedChannels` does.
 - Tone nodes are created in the global context, and effects don't take one. `renderSong` switches the global context to the offline one only while it builds the graph synchronously, so live playback never creates nodes in it. Never `await` while it is switched.
 
 ## Verifying changes
@@ -178,13 +189,27 @@ When testing from an automated browser pane:
 - The console keeps old hot-reload errors, so collect errors with your own listener after reloading.
 - Native file pickers can't be driven. Stub `window.showSaveFilePicker` and `window.showOpenFilePicker` to capture and supply `.daw` blobs, or set them to `undefined` to test the download fallback.
 
+## Visual identity
+
+Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no light theme or theme switch. All tokens live in `app/globals.css`.
+
+- **Surfaces**, from deepest to most raised: `display` (time display, EQ graph, trays), `background` (timeline canvas), `surface` (control bar, sidebar, mixer, effects panel), `card` (effect devices), `popover` (menus, dialogs, effect windows), then `muted` and `accent` for controls and hover. All are a cool ink at hue 275. Anything sticky over the timeline must use an opaque one.
+- **Brand violet** is `primary`: selection, active toggles (`Button` variant `toggle`), knob and pan arcs, the selected strip's top edge, effect slots and the tempo. Don't use it for anything else, so it keeps meaning "active".
+- **Status colours** stay familiar from Logic: `play` (green), `mute` (blue), `solo` (yellow), `loop` (amber), `playhead` (near white) and `meter-low/mid/high`. Destructive notices use `destructive`.
+- **Lines** are white at low opacity (`white/5` to `white/14`) on dark, with `black/40`–`black/50` borders where a panel meets another. Raised things get a 1 px inner top highlight (`inset_0_1px_0_oklch(1_0_0/…)`) and recessed things an inner shadow.
+- **Type:** Instrument Sans (`font-sans`) for all UI at 13 px base, 11–12 px for secondary text. JetBrains Mono (`font-mono`, tabular, slashed zero) for every number: the display, dB, pan, values, shortcuts. Section labels are 9–10 px, semibold, uppercase with `tracking-[0.16em]`.
+- **Track colours** come from `TRACK_COLORS` in `tracks.ts`: one lightness and similar chroma. Regions use the track colour as a solid name bar over a 24% tint, with the waveform in the full colour. A muted track's regions dim and desaturate.
+- **Trays and segments:** related controls sit in a recessed `Tray` (`TopPanel.tsx`). Menu triggers such as File are segments in a tray (`MENU_TRIGGER_CLASS`), matching `SegmentedControl`: muted text at rest, raised `accent` with bright text while open or selected.
+- **No focus rings:** decided with the user. Controls show nothing extra when focused, and `globals.css` removes the browser outline. Menus keep their highlighted item, and the tempo field keeps its highlight while typing. Don't add `focus-visible:ring-*` back.
+- **Radii:** 4 px for small keys and chips, 5 px for regions, 8 px (`rounded-lg`) for trays, devices and menus, 12 px for dialogs.
+
 ## Conventions
 
 - Prettier: 4 spaces, double quotes, Tailwind classes sorted automatically.
-- Add UI primitives with `npx shadcn add <name>`, and use theme tokens such as `bg-muted` and `border-border` so dark mode keeps working (the `d` key toggles it).
+- Add UI primitives with `npx shadcn add <name>` (answer no when it offers to overwrite `button.tsx`, which carries Nocturne's variants), and style with the tokens in [Visual identity](#visual-identity) rather than raw colours.
 - Plain `useDaw` consumers don't need `"use client"`; `AppScreen.tsx` and `useDaw.tsx` already mark the client boundary.
 - Comments explain why, not what.
 
 ## Not built yet
 
-Autosave (unsaved work is lost on reload), undo, deleting tracks, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+Autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo, count-in, tempo automation, timeline zoom, recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

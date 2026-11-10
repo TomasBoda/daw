@@ -15,7 +15,7 @@ const toPosition = (level: number) =>
         1
     );
 
-const colorStops = `#22c55e ${toPosition(-12) * 100}%, #eab308 ${toPosition(-3) * 100}%, #ef4444 ${toPosition(0) * 100}%`;
+const colorStops = `var(--meter-low) ${toPosition(-12) * 100}%, var(--meter-mid) ${toPosition(-3) * 100}%, var(--meter-high) ${toPosition(0) * 100}%`;
 
 const getClipPath = (
     position: number,
@@ -59,8 +59,8 @@ export const LevelMeter = ({
         <div
             aria-hidden
             className={cn(
-                "overflow-hidden rounded-full bg-foreground/10",
-                orientation === "vertical" ? "w-1.5" : "h-1 w-full"
+                "overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.05)]",
+                orientation === "vertical" ? "w-1.5" : "h-[3px] w-full"
             )}
         >
             <div

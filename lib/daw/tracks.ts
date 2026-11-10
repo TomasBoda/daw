@@ -47,17 +47,20 @@ export interface Track {
 
 export const MASTER_TRACK_ID = "master";
 
+/**
+ * Nocturne's track palette: one lightness and similar chroma, so no track
+ * shouts over another on the dark canvas, in an order where neighbours differ.
+ */
 const TRACK_COLORS = [
-    "oklch(0.82 0.15 85)",
-    "oklch(0.78 0.12 200)",
-    "oklch(0.78 0.15 145)",
-    "oklch(0.72 0.14 300)",
-    "oklch(0.74 0.16 20)",
-    "oklch(0.72 0.13 255)",
+    "oklch(0.76 0.13 75)",
+    "oklch(0.74 0.11 210)",
+    "oklch(0.74 0.14 150)",
+    "oklch(0.7 0.14 300)",
+    "oklch(0.7 0.15 25)",
+    "oklch(0.7 0.12 255)",
+    "oklch(0.76 0.12 180)",
+    "oklch(0.72 0.14 345)",
 ];
-
-/** Loops share the first track's muted yellow. */
-export const LOOP_COLOR = TRACK_COLORS[0];
 
 let nextId = 1;
 
@@ -83,7 +86,7 @@ export const BAKED_IN_TRACKS: Track[] = [
     createTrack("bass", "Track 2", 1),
     {
         ...createTrack(MASTER_TRACK_ID, "Master", 0),
-        color: "oklch(0.65 0 0)",
+        color: "oklch(0.7 0.02 275)",
         volume: 0,
         isMaster: true,
     },
@@ -98,6 +101,16 @@ export const BAKED_IN_LOOPS = [
     },
     { trackId: "bass", audioId: "bass", name: "Bass", url: "/loops/bass.wav" },
 ];
+
+/**
+ * Whether a track can't be heard because it's muted, or because another track
+ * is soloed and it isn't. Its regions are drawn faded, as in Logic.
+ */
+export const isTrackSilenced = (track: Track, tracks: Track[]) =>
+    track.muted ||
+    (!track.isMaster &&
+        !track.soloed &&
+        tracks.some(({ isMaster, soloed }) => !isMaster && soloed));
 
 /** Creates a track with no audio that sits at `index` in the track list. */
 export const createEmptyTrack = (id: string, index: number) =>

@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { BottomPanel } from "./views/BottomPanel";
 import { EffectsPanel } from "./views/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows";
+import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
 import { SidebarPanel } from "./views/SidebarPanel";
 import { TopPanel } from "./views/TopPanel";
 import { TracksPanel } from "./views/TracksPanel";
@@ -38,6 +39,7 @@ export const AppScreen = () => {
             </div>
 
             <EffectWindows />
+            <RemoveTrackDialog />
         </div>
     );
 };

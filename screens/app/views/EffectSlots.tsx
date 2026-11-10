@@ -79,10 +79,10 @@ const EffectSlot = ({
     return (
         <div
             className={cn(
-                "flex h-5 shrink-0 items-center rounded-sm text-[10px] font-medium",
+                "flex h-5 shrink-0 items-center rounded-[4px] text-[10px] font-semibold ring-1 transition-colors",
                 effect.bypassed
-                    ? "bg-muted-foreground/25 text-muted-foreground"
-                    : "bg-sky-600 text-white"
+                    ? "bg-white/[0.04] text-faint-foreground ring-white/[0.06]"
+                    : "bg-primary/20 text-[oklch(0.9_0.06_293)] ring-primary/30 hover:bg-primary/26"
             )}
         >
             <button
@@ -181,7 +181,7 @@ export const EffectSlots = ({ track }: EffectSlotsProps) => {
 
     return (
         <div className="flex w-full flex-col gap-1">
-            <span className="text-center text-[9px] tracking-wide text-muted-foreground uppercase">
+            <span className="text-center text-[9px] font-semibold tracking-[0.16em] text-faint-foreground uppercase">
                 Audio FX
             </span>
 
@@ -204,7 +204,7 @@ export const EffectSlots = ({ track }: EffectSlotsProps) => {
 
                 <EffectMenu
                     label={`Add effect to ${track.name}`}
-                    className="flex h-5 w-full shrink-0 items-center justify-center rounded-sm border border-dashed text-muted-foreground hover:bg-muted"
+                    className="flex h-5 w-full shrink-0 items-center justify-center rounded-[4px] border border-dashed border-white/12 text-faint-foreground transition-colors hover:border-white/20 hover:bg-white/[0.04] hover:text-foreground"
                     onSelect={(type) => addEffect(track.id, type)}
                 >
                     <Plus className="size-3" />
@@ -212,7 +212,7 @@ export const EffectSlots = ({ track }: EffectSlotsProps) => {
 
                 {drag?.targetIndex != null && (
                     <div
-                        className="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-sky-500"
+                        className="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary shadow-[0_0_6px_var(--primary)]"
                         style={{ top: drag.targetIndex * SLOT_PITCH - 2 }}
                     />
                 )}

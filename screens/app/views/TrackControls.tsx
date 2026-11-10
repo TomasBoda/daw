@@ -1,10 +1,18 @@
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuShortcut,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { useDaw } from "@/hooks/useDaw";
 import { formatPan, MAX_VOLUME_DB, MIN_VOLUME_DB } from "@/lib/daw/timeline";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
-import { LoaderCircle, Upload } from "lucide-react";
+import { CopyPlus, Ellipsis, LoaderCircle, Trash2, Upload } from "lucide-react";
 import {
     ChangeEvent,
     FocusEvent,
@@ -18,8 +26,10 @@ interface TrackControlProps {
     track: Track;
 }
 
-export const ImportAudioButton = ({ track }: TrackControlProps) => {
-    const { importAudio } = useDaw();
+/** The track's ⋯ menu: importing audio, duplicating and deleting. */
+export const TrackMenu = ({ track }: TrackControlProps) => {
+    const { importAudio, duplicateTrack, requestTrackRemoval } = useDaw();
+    // Outside the menu, so it still exists after the menu closes.
     const inputRef = useRef<HTMLInputElement>(null);
 
     const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -46,20 +56,45 @@ export const ImportAudioButton = ({ track }: TrackControlProps) => {
                 className="hidden"
                 onChange={handleFileChange}
             />
-            <Button
-                size="icon-xs"
-                variant="outline"
-                aria-label={`Import audio into ${track.name}`}
-                title="Import audio file"
-                disabled={track.isImporting}
-                onClick={() => inputRef.current?.click()}
-            >
-                {track.isImporting ? (
-                    <LoaderCircle className="animate-spin" />
-                ) : (
-                    <Upload />
-                )}
-            </Button>
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    render={
+                        <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={`${track.name} options`}
+                            title="Track options"
+                        />
+                    }
+                >
+                    {track.isImporting ? (
+                        <LoaderCircle className="animate-spin" />
+                    ) : (
+                        <Ellipsis />
+                    )}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem
+                        disabled={track.isImporting}
+                        onClick={() => inputRef.current?.click()}
+                    >
+                        <Upload />
+                        Import Audio File…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => duplicateTrack(track.id)}>
+                        <CopyPlus />
+                        Duplicate Track
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        onClick={() => requestTrackRemoval(track.id)}
+                    >
+                        <Trash2 />
+                        Delete Track
+                        <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
         </>
     );
 };
@@ -118,6 +153,8 @@ export const TrackName = ({ track, className }: TrackNameProps) => {
     return (
         <button
             type="button"
+            // The sidebar lets a drag start here, unlike on other buttons.
+            data-track-name
             title="Double-click to rename"
             className={cn("text-left", className)}
             // A single click only selects the track, like the rest of the row.
@@ -235,7 +272,7 @@ export const PanKnob = ({ track, className }: PanKnobProps) => {
             aria-valuetext={formatPan(track.pan)}
             title={`Pan ${formatPan(track.pan)}. Drag up or down, Shift for fine control, double-click to centre.`}
             className={cn(
-                "shrink-0 cursor-ns-resize touch-none rounded-full outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+                "shrink-0 cursor-ns-resize touch-none rounded-full outline-none select-none",
                 className
             )}
             onPointerDown={handlePointerDown}
@@ -244,15 +281,16 @@ export const PanKnob = ({ track, className }: PanKnobProps) => {
             onKeyDown={handleKeyDown}
         >
             <svg viewBox="0 0 20 20" className="size-full">
-                <g fill="none" strokeWidth={2.5} strokeLinecap="round">
+                <circle cx={10} cy={10} r={5.4} className="fill-muted" />
+                <g fill="none" strokeWidth={2.2} strokeLinecap="round">
                     <path
                         d={getArcPath(-PAN_SWEEP_DEGREES, PAN_SWEEP_DEGREES)}
-                        className="stroke-border"
+                        className="stroke-white/10"
                     />
                     {angle !== 0 && (
                         <path
                             d={getArcPath(0, angle)}
-                            className="stroke-sky-500"
+                            className="stroke-primary"
                         />
                     )}
                 </g>
@@ -261,7 +299,7 @@ export const PanKnob = ({ track, className }: PanKnobProps) => {
                     y1={lineStartY}
                     x2={lineEndX}
                     y2={lineEndY}
-                    strokeWidth={2}
+                    strokeWidth={1.6}
                     strokeLinecap="round"
                     className="stroke-foreground"
                 />
@@ -270,38 +308,63 @@ export const PanKnob = ({ track, className }: PanKnobProps) => {
     );
 };
 
+interface StateKeyProps {
+    label: string;
+    letter: string;
+    isOn: boolean;
+    /** Classes for the lit state, in the state's own colour. */
+    onClassName: string;
+    onClick: () => void;
+}
+
+/** A small square key that lights up, like Logic's Mute and Solo. */
+const StateKey = ({
+    label,
+    letter,
+    isOn,
+    onClassName,
+    onClick,
+}: StateKeyProps) => (
+    <button
+        type="button"
+        aria-label={label}
+        aria-pressed={isOn}
+        title={label}
+        className={cn(
+            "flex size-5 items-center justify-center rounded-[4px] text-[10px] leading-none font-bold transition-colors outline-none",
+            isOn
+                ? cn(
+                      "text-black/80 shadow-[inset_0_1px_0_oklch(1_0_0/0.35)]",
+                      onClassName
+                  )
+                : "bg-white/[0.06] text-muted-foreground ring-1 ring-white/[0.07] hover:bg-white/10 hover:text-foreground"
+        )}
+        onClick={onClick}
+    >
+        {letter}
+    </button>
+);
+
 export const MuteSoloButtons = ({ track }: TrackControlProps) => {
     const { toggleTrackMute, toggleTrackSolo } = useDaw();
 
     return (
         <div className="flex items-center gap-1">
-            <Button
-                size="icon-xs"
-                variant="outline"
-                aria-label={`Mute ${track.name}`}
-                aria-pressed={track.muted}
-                className={cn(
-                    track.muted &&
-                        "border-sky-500 bg-sky-500 text-white hover:bg-sky-600 hover:text-white dark:bg-sky-500 dark:hover:bg-sky-600"
-                )}
+            <StateKey
+                label={`Mute ${track.name}`}
+                letter="M"
+                isOn={track.muted}
+                onClassName="bg-mute"
                 onClick={() => toggleTrackMute(track.id)}
-            >
-                M
-            </Button>
+            />
             {!track.isMaster && (
-                <Button
-                    size="icon-xs"
-                    variant="outline"
-                    aria-label={`Solo ${track.name}`}
-                    aria-pressed={track.soloed}
-                    className={cn(
-                        track.soloed &&
-                            "border-amber-400 bg-amber-400 text-black hover:bg-amber-500 hover:text-black dark:bg-amber-400 dark:hover:bg-amber-500"
-                    )}
+                <StateKey
+                    label={`Solo ${track.name}`}
+                    letter="S"
+                    isOn={track.soloed}
+                    onClassName="bg-solo"
                     onClick={() => toggleTrackSolo(track.id)}
-                >
-                    S
-                </Button>
+                />
             )}
         </div>
     );

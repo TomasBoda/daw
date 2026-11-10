@@ -47,7 +47,7 @@ export const EffectTitleBar = ({
     return (
         <div
             className={cn(
-                "flex h-8 items-center gap-2 border-b bg-muted/50 px-1.5 select-none",
+                "flex h-8 items-center gap-2 border-b border-black/40 bg-white/[0.035] px-1.5 shadow-[0_1px_0_oklch(1_0_0/0.03)] select-none",
                 className
             )}
             {...props}
@@ -58,14 +58,17 @@ export const EffectTitleBar = ({
                 aria-label={`Bypass ${name}`}
                 aria-pressed={effect.bypassed}
                 title="Bypass"
-                className={cn(!effect.bypassed && "text-sky-500")}
+                className={cn(
+                    !effect.bypassed &&
+                        "text-primary drop-shadow-[0_0_4px_var(--primary)] hover:text-primary"
+                )}
                 // Keeps a draggable title bar from starting a drag.
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => toggleEffectBypass(track.id, effect.id)}
             >
                 <Power />
             </Button>
-            <span className="flex-1 truncate text-center text-xs font-medium">
+            <span className="flex-1 truncate text-center text-[12px] font-semibold tracking-tight">
                 {title}
             </span>
             {children}

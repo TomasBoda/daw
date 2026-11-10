@@ -1,12 +1,14 @@
 export type AudioFormat = "wav" | "mp3";
 
-/** Studio-quality WAV, as Logic bounces by default. */
-const WAV_BIT_DEPTH = 24;
-const MP3_KILOBITS_PER_SECOND = 320;
 /** One MP3 frame holds this many samples per channel. */
 const MP3_FRAME_SAMPLES = 1152;
 /** How many frames to encode before letting the page respond again. */
 const MP3_FRAMES_PER_BATCH = 50;
+/** MP3 has no rate above this, so faster bounces can't be MP3s. */
+export const MAX_MP3_SAMPLE_RATE = 48000;
+
+const WAV_FORMAT_PCM = 1;
+const WAV_FORMAT_FLOAT = 3;
 
 const getChannels = (audio: AudioBuffer) =>
     Array.from({ length: audio.numberOfChannels }, (_, i) =>
@@ -15,42 +17,97 @@ const getChannels = (audio: AudioBuffer) =>
 
 const clamp = (sample: number) => Math.min(Math.max(sample, -1), 1);
 
-/** Interleaved 24-bit PCM. Peaks over 0 dBFS clip, as they would on export. */
-export const encodeWav = (audio: AudioBuffer) => {
+/** A rough file size in bytes, to show before bouncing. */
+export const estimateFileSize = (
+    seconds: number,
+    format: AudioFormat,
+    {
+        bitDepth,
+        bitrate,
+        sampleRate,
+    }: {
+        bitDepth: number;
+        bitrate: number;
+        sampleRate: number;
+    }
+) =>
+    format === "wav"
+        ? seconds * sampleRate * 2 * (bitDepth / 8)
+        : (seconds * bitrate * 1000) / 8;
+
+/**
+ * Interleaved PCM at 16 or 24 bits, where peaks over 0 dBFS clip, or 32-bit
+ * float, which keeps them.
+ */
+export const encodeWav = (audio: AudioBuffer, bitDepth: 16 | 24 | 32) => {
     const channels = getChannels(audio);
-    const bytesPerSample = WAV_BIT_DEPTH / 8;
+    const isFloat = bitDepth === 32;
+    const bytesPerSample = bitDepth / 8;
     const blockAlign = channels.length * bytesPerSample;
     const dataSize = audio.length * blockAlign;
-    const view = new DataView(new ArrayBuffer(44 + dataSize));
-    const writeText = (offset: number, text: string) =>
-        [...text].forEach((char, i) =>
-            view.setUint8(offset + i, char.charCodeAt(0))
+    // Float WAVs need the extended format chunk and a fact chunk.
+    const formatSize = isFloat ? 18 : 16;
+    const factSize = isFloat ? 12 : 0;
+    const headerSize = 12 + 8 + formatSize + factSize + 8;
+    const view = new DataView(new ArrayBuffer(headerSize + dataSize));
+    let offset = 0;
+
+    const writeText = (text: string) => {
+        [...text].forEach((char) =>
+            view.setUint8(offset++, char.charCodeAt(0))
         );
+    };
+    const writeUint32 = (value: number) => {
+        view.setUint32(offset, value, true);
+        offset += 4;
+    };
+    const writeUint16 = (value: number) => {
+        view.setUint16(offset, value, true);
+        offset += 2;
+    };
 
-    writeText(0, "RIFF");
-    view.setUint32(4, 36 + dataSize, true);
-    writeText(8, "WAVE");
-    writeText(12, "fmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, channels.length, true);
-    view.setUint32(24, audio.sampleRate, true);
-    view.setUint32(28, audio.sampleRate * blockAlign, true);
-    view.setUint16(32, blockAlign, true);
-    view.setUint16(34, WAV_BIT_DEPTH, true);
-    writeText(36, "data");
-    view.setUint32(40, dataSize, true);
+    writeText("RIFF");
+    writeUint32(headerSize - 8 + dataSize);
+    writeText("WAVE");
+    writeText("fmt ");
+    writeUint32(formatSize);
+    writeUint16(isFloat ? WAV_FORMAT_FLOAT : WAV_FORMAT_PCM);
+    writeUint16(channels.length);
+    writeUint32(audio.sampleRate);
+    writeUint32(audio.sampleRate * blockAlign);
+    writeUint16(blockAlign);
+    writeUint16(bitDepth);
 
-    const maxValue = 2 ** (WAV_BIT_DEPTH - 1) - 1;
-    let offset = 44;
+    if (isFloat) {
+        writeUint16(0);
+        writeText("fact");
+        writeUint32(4);
+        writeUint32(audio.length);
+    }
+
+    writeText("data");
+    writeUint32(dataSize);
+
+    const maxValue = 2 ** (bitDepth - 1) - 1;
 
     for (let i = 0; i < audio.length; i++) {
         for (const samples of channels) {
-            const value = Math.round(clamp(samples[i]) * maxValue);
+            if (isFloat) {
+                view.setFloat32(offset, samples[i], true);
+            } else if (bitDepth === 16) {
+                view.setInt16(
+                    offset,
+                    Math.round(clamp(samples[i]) * maxValue),
+                    true
+                );
+            } else {
+                const value = Math.round(clamp(samples[i]) * maxValue);
 
-            view.setUint8(offset, value & 0xff);
-            view.setUint8(offset + 1, (value >> 8) & 0xff);
-            view.setUint8(offset + 2, (value >> 16) & 0xff);
+                view.setUint8(offset, value & 0xff);
+                view.setUint8(offset + 1, (value >> 8) & 0xff);
+                view.setUint8(offset + 2, (value >> 16) & 0xff);
+            }
+
             offset += bytesPerSample;
         }
     }
@@ -62,17 +119,13 @@ const toInt16 = (samples: Float32Array) =>
     Int16Array.from(samples, (sample) => Math.round(clamp(sample) * 0x7fff));
 
 /**
- * Constant 320 kbps stereo. The encoder is loaded on first use, and the work
- * is split into batches so the page stays responsive on a long song.
+ * Constant-bitrate stereo. The encoder is loaded on first use, and the work is
+ * split into batches so the page stays responsive on a long song.
  */
-export const encodeMp3 = async (audio: AudioBuffer) => {
+export const encodeMp3 = async (audio: AudioBuffer, bitrate: number) => {
     const { Mp3Encoder } = await import("@breezystack/lamejs");
     const [left, right = left] = getChannels(audio);
-    const encoder = new Mp3Encoder(
-        2,
-        audio.sampleRate,
-        MP3_KILOBITS_PER_SECOND
-    );
+    const encoder = new Mp3Encoder(2, audio.sampleRate, bitrate);
     const batchSamples = MP3_FRAME_SAMPLES * MP3_FRAMES_PER_BATCH;
     const chunks: Uint8Array[] = [];
 
@@ -94,6 +147,3 @@ export const encodeMp3 = async (audio: AudioBuffer) => {
 
     return new Blob(chunks as BlobPart[], { type: "audio/mpeg" });
 };
-
-export const encodeAudio = (audio: AudioBuffer, format: AudioFormat) =>
-    format === "wav" ? encodeWav(audio) : encodeMp3(audio);

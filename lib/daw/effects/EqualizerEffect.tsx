@@ -183,7 +183,7 @@ interface BandProps {
 
 const Band = ({ title, children }: BandProps) => (
     <div className="flex flex-col items-center gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
+        <span className="text-[9px] font-semibold tracking-[0.16em] text-faint-foreground uppercase">
             {title}
         </span>
         <div className="flex gap-1">{children}</div>
@@ -226,14 +226,14 @@ const EqualizerEditor = ({
                 aria-hidden
                 width={CURVE_WIDTH}
                 height={CURVE_HEIGHT}
-                className="rounded-md border bg-background"
+                className="rounded-md bg-display shadow-[inset_0_1px_3px_oklch(0_0_0/0.5)] ring-1 ring-white/6"
             >
                 <line
                     x1={0}
                     x2={CURVE_WIDTH}
                     y1={CURVE_HEIGHT / 2}
                     y2={CURVE_HEIGHT / 2}
-                    className="stroke-border"
+                    className="stroke-white/6"
                 />
                 {GRID_FREQUENCIES.map((frequency) => (
                     <line
@@ -242,15 +242,15 @@ const EqualizerEditor = ({
                         x2={frequencyToX(frequency)}
                         y1={0}
                         y2={CURVE_HEIGHT}
-                        className="stroke-border"
+                        className="stroke-white/6"
                     />
                 ))}
-                <path ref={spectrumRef} className="fill-sky-500/25" />
+                <path ref={spectrumRef} className="fill-primary/18" />
                 <path
                     d={curvePath}
                     fill="none"
                     strokeWidth={2}
-                    className="stroke-sky-500"
+                    className="stroke-primary drop-shadow-[0_0_4px_var(--primary)]"
                 />
             </svg>
 

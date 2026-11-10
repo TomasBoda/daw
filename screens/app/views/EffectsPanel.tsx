@@ -30,7 +30,7 @@ const EffectDevice = ({ track, effect }: EffectDeviceProps) => {
         <div
             role="group"
             aria-label={`${track.name} ${name}`}
-            className="shrink-0 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-xs"
+            className="shrink-0 overflow-hidden rounded-lg bg-card text-card-foreground shadow-[0_2px_8px_oklch(0_0_0/0.35)] ring-1 ring-white/8"
         >
             <EffectTitleBar track={track} effect={effect} title={name}>
                 <Button
@@ -56,14 +56,14 @@ export const EffectsPanel = () => {
 
     return (
         <div
-            className="flex w-full shrink-0 border-t bg-muted/50"
+            className="flex w-full shrink-0 border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
             style={{ height: PANEL_HEIGHT }}
         >
             {track ? (
                 <ChannelStrip track={track} isInEffectsPanel />
             ) : (
                 // Keeps the strip's place, so the panel doesn't jump on select.
-                <div className="w-24 shrink-0 border-r" />
+                <div className="w-24 shrink-0 border-r border-black/40" />
             )}
 
             {track ? (
@@ -78,7 +78,7 @@ export const EffectsPanel = () => {
 
                     <EffectMenu
                         label={`Add effect to ${track.name}`}
-                        className="flex w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs text-muted-foreground hover:bg-muted"
+                        className="flex w-28 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/12 text-[12px] font-medium text-faint-foreground transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary"
                         onSelect={(type) => addEffect(track.id, type)}
                     >
                         <Plus className="size-4" />
@@ -86,7 +86,7 @@ export const EffectsPanel = () => {
                     </EffectMenu>
                 </div>
             ) : (
-                <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+                <div className="flex flex-1 items-center justify-center text-[12px] text-faint-foreground">
                     Select a track to see its effects
                 </div>
             )}

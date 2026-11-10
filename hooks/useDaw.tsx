@@ -15,8 +15,14 @@ import {
     writeAudioFile,
     writeProjectFile,
 } from "@/lib/daw/projectFiles";
-import { encodeAudio, type AudioFormat } from "@/lib/daw/audioEncoding";
-import { getSongEnd } from "@/lib/daw/bounce";
+import { encodeMp3, encodeWav } from "@/lib/daw/audioEncoding";
+import {
+    getSongEnd,
+    normalizeAudio,
+    NORMALIZE_PEAK_DB,
+    type BounceSettings,
+    type RenderSpan,
+} from "@/lib/daw/bounce";
 import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
 import {
     clampBpm,
@@ -73,9 +79,17 @@ type DawContextType = {
     saveProject: () => void;
     saveProjectAs: () => void;
     openProject: () => void;
-    /** Renders the whole song as heard and saves it as an audio file. */
-    bounceSong: (format: AudioFormat) => void;
+    /** Renders the song, or its loop, as heard and saves it as audio. */
+    bounceSong: (settings: BounceSettings) => void;
     isBouncing: boolean;
+    isBounceDialogOpen: boolean;
+    setBounceDialogOpen: (isOpen: boolean) => void;
+    /** A track waiting for the user to confirm its removal. */
+    trackPendingRemoval: Track | null;
+    confirmTrackRemoval: () => void;
+    cancelTrackRemoval: () => void;
+    /** The rate audio plays at, which bounces default to. */
+    getSampleRate: () => number;
     selectedTrackId: string | null;
     selectedRegionId: string | null;
     /** Open effect windows, from the back of the stack to the front. */
@@ -92,6 +106,13 @@ type DawContextType = {
     reset: () => void;
     seek: (seconds: number) => void;
     addTrack: () => void;
+    /**
+     * Adds a track right below with the same settings and effects but no
+     * regions, and selects it.
+     */
+    duplicateTrack: (trackId: string) => void;
+    /** Deletes a track, asking first if it has regions. */
+    requestTrackRemoval: (trackId: string) => void;
     importAudio: (trackId: string, file: File) => Promise<void>;
     moveRegion: (
         regionId: string,
@@ -107,6 +128,11 @@ type DawContextType = {
     setTrackPan: (id: string, pan: number) => void;
     toggleTrackMute: (id: string) => void;
     toggleTrackSolo: (id: string) => void;
+    /**
+     * Moves a track so it sits before the one currently at `toIndex`. The
+     * master always stays last.
+     */
+    moveTrack: (trackId: string, toIndex: number) => void;
     /** Ignores a name that is empty once trimmed. */
     renameTrack: (id: string, name: string) => void;
     addEffect: (trackId: string, type: string) => void;
@@ -170,7 +196,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [bpm, setBpm] = useState(DEFAULT_BPM);
     const [isMetronomeOn, setIsMetronomeOn] = useState(false);
     // Only one panel fits below the tracks, so opening one closes the other.
-    const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>("mixer");
+    const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>(null);
     const isMixerOpen = bottomPanel === "mixer";
     const isEffectsPanelOpen = bottomPanel === "effects";
     const copiedRegion = useRef<Region | null>(null);
@@ -181,6 +207,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     /** Browsers refuse a second file picker while one is open. */
     const isProjectTaskRunning = useRef(false);
     const [isBouncing, setIsBouncing] = useState(false);
+    const [isBounceDialogOpen, setBounceDialogOpen] = useState(false);
+    const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(
+        null
+    );
+    const trackPendingRemoval =
+        tracks.find(({ id }) => id === pendingRemovalId) ?? null;
     const timelineBars = getTimelineBars(tracks, bpm, loop);
     const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
 
@@ -266,6 +298,56 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [updateTrack]
     );
 
+    /** Deletes a track with its regions and effects. There's no undo. */
+    const removeTrack = useCallback(
+        (trackId: string) => {
+            const index = tracks.findIndex(({ id }) => id === trackId);
+            const track = tracks[index];
+
+            if (!track || track.isMaster) {
+                return;
+            }
+
+            const remaining = tracks.filter(({ id }) => id !== trackId);
+            // As in Logic, the track below takes the selection, or the one
+            // above when the last track goes.
+            const neighbour = [remaining[index], remaining[index - 1]].find(
+                (candidate) => candidate && !candidate.isMaster
+            );
+            const effectIds = new Set(track.effects.map(({ id }) => id));
+
+            setTracks((current) => current.filter(({ id }) => id !== trackId));
+            setOpenEffectIds((current) =>
+                current.filter((id) => !effectIds.has(id))
+            );
+            setSelection({ trackId: neighbour?.id ?? null, regionId: null });
+        },
+        [tracks]
+    );
+
+    /**
+     * Deletes a track, but asks first when it holds audio, as there's no
+     * undo. Backspace and the track menu both come through here.
+     */
+    const requestTrackRemoval = useCallback(
+        (trackId: string) => {
+            const track = tracks.find(({ id }) => id === trackId);
+
+            if (!track) {
+                return;
+            }
+
+            if (track.isMaster) {
+                setNotice("The master track can't be deleted");
+            } else if (track.regions.length > 0) {
+                setPendingRemovalId(track.id);
+            } else {
+                removeTrack(track.id);
+            }
+        },
+        [tracks, removeTrack]
+    );
+
     const saveTo = useCallback(
         async (handle: FileSystemFileHandle | null) => {
             if (isProjectTaskRunning.current || status !== "ready") {
@@ -306,12 +388,17 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const saveProjectAs = useCallback(() => saveTo(null), [saveTo]);
 
     const bounceSong = useCallback(
-        async (format: AudioFormat) => {
+        async (settings: BounceSettings) => {
             if (isProjectTaskRunning.current || status !== "ready") {
                 return;
             }
 
-            if (getSongEnd(tracks) === 0) {
+            const span: RenderSpan =
+                settings.range === "loop" && loop
+                    ? loop
+                    : { start: 0, end: getSongEnd(tracks) };
+
+            if (span.end <= span.start) {
                 setNotice("There's no audio to bounce yet");
 
                 return;
@@ -328,16 +415,26 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     async () => {
                         setIsBouncing(true);
 
-                        const audio = await engine.bounce(song);
+                        const audio = await engine.bounce(song, {
+                            span,
+                            sampleRate: settings.sampleRate,
+                            includeTail: settings.includeTail,
+                        });
 
                         if (!audio) {
-                            throw new Error("The song has no audio");
+                            throw new Error("The span has no length");
                         }
 
-                        return encodeAudio(audio, format);
+                        if (settings.normalize) {
+                            normalizeAudio(audio, NORMALIZE_PEAK_DB);
+                        }
+
+                        return settings.format === "wav"
+                            ? encodeWav(audio, settings.wavBitDepth)
+                            : encodeMp3(audio, settings.mp3Bitrate);
                     },
                     projectName,
-                    format
+                    settings.format
                 );
             } catch (error) {
                 console.warn("Failed to bounce the song", error);
@@ -347,7 +444,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 isProjectTaskRunning.current = false;
             }
         },
-        [engine, tracks, status, projectName]
+        [engine, tracks, loop, status, projectName]
     );
 
     const openProject = useCallback(async () => {
@@ -536,18 +633,25 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setNotice(null);
         };
 
-        const deleteSelectedRegion = (event: KeyboardEvent) => {
+        /** Deletes the selected region, or else the selected track. */
+        const deleteSelection = (event: KeyboardEvent) => {
             const { trackId, regionId } = selection;
+            const track = tracks.find(({ id }) => id === trackId);
 
-            if (!trackId || !regionId) {
+            if (!track) {
                 return;
             }
 
             event.preventDefault();
-            updateTrack(trackId, ({ regions }) => ({
-                regions: regions.filter(({ id }) => id !== regionId),
-            }));
-            setSelection({ trackId, regionId: null });
+
+            if (regionId) {
+                updateTrack(track.id, ({ regions }) => ({
+                    regions: regions.filter(({ id }) => id !== regionId),
+                }));
+                setSelection({ trackId: track.id, regionId: null });
+            } else {
+                requestTrackRemoval(track.id);
+            }
         };
 
         const togglePlayback = (event: KeyboardEvent) => {
@@ -572,8 +676,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             // Otherwise the browser's own save and open would take over.
             const isProjectShortcut = isCommand && (key === "s" || key === "o");
 
+            // A dialog handles its own keys, such as Enter and Escape.
+            const isDialogOpen =
+                isBounceDialogOpen || pendingRemovalId !== null;
+
             if (
                 event.repeat ||
+                isDialogOpen ||
                 (isTextEntry(event.target) && !isProjectShortcut)
             ) {
                 return;
@@ -596,15 +705,36 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 } else if (key === "o") {
                     event.preventDefault();
                     openProject();
+                } else if (key === "b") {
+                    event.preventDefault();
+
+                    if (status === "ready") {
+                        setBounceDialogOpen(true);
+                    }
                 }
             } else if (key === "backspace" || key === "delete") {
-                deleteSelectedRegion(event);
+                deleteSelection(event);
             } else if (key === " ") {
                 togglePlayback(event);
             } else if (key === "enter") {
                 goToStart(event);
             } else if (key === "k") {
                 setIsMetronomeOn((current) => !current);
+            } else if (key === "m" || key === "s") {
+                // Logic's keys for muting and soloing the selected track.
+                const track = tracks.find(({ id }) => id === selection.trackId);
+
+                if (!track) {
+                    return;
+                }
+
+                if (key === "m") {
+                    updateTrack(track.id, ({ muted }) => ({ muted: !muted }));
+                } else if (!track.isMaster) {
+                    updateTrack(track.id, ({ soloed }) => ({
+                        soloed: !soloed,
+                    }));
+                }
             }
         };
 
@@ -621,6 +751,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         saveProject,
         saveProjectAs,
         openProject,
+        requestTrackRemoval,
+        isBounceDialogOpen,
+        pendingRemovalId,
     ]);
 
     const context = useMemo<DawContextType>(() => {
@@ -652,6 +785,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             openProject,
             bounceSong,
             isBouncing,
+            isBounceDialogOpen,
+            setBounceDialogOpen,
+            trackPendingRemoval,
+            confirmTrackRemoval: () => {
+                if (pendingRemovalId) {
+                    removeTrack(pendingRemovalId);
+                }
+
+                setPendingRemovalId(null);
+            },
+            cancelTrackRemoval: () => setPendingRemovalId(null),
+            getSampleRate: engine.getSampleRate,
             selectedTrackId: selection.trackId,
             selectedRegionId: selection.regionId,
             openEffectIds,
@@ -664,6 +809,39 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             stop: engine.stop,
             reset: engine.reset,
             seek: engine.seek,
+            requestTrackRemoval,
+            duplicateTrack: (trackId) => {
+                const source = tracks.find(({ id }) => id === trackId);
+
+                if (!source || source.isMaster) {
+                    return;
+                }
+
+                const duplicate: Track = {
+                    ...source,
+                    id: createId("track"),
+                    name: `${source.name} copy`,
+                    regions: [],
+                    // Copies, so tweaking one track's effect leaves the other's.
+                    effects: source.effects.map((effect) => ({
+                        ...effect,
+                        id: createId("effect"),
+                        values: { ...effect.values },
+                    })),
+                    isImporting: false,
+                };
+
+                setTracks((current) => {
+                    const index = current.findIndex(({ id }) => id === trackId);
+
+                    return [
+                        ...current.slice(0, index + 1),
+                        duplicate,
+                        ...current.slice(index + 1),
+                    ];
+                });
+                setSelection({ trackId: duplicate.id, regionId: null });
+            },
             addTrack: () => {
                 const id = createId("track");
 
@@ -766,6 +944,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     updateTrack(id, () => ({ name: trimmed }));
                 }
             },
+            moveTrack: (trackId, toIndex) =>
+                setTracks((current) => {
+                    const fromIndex = current.findIndex(
+                        ({ id }) => id === trackId
+                    );
+                    const masterIndex = current.length - 1;
+                    const insertAt = Math.min(
+                        fromIndex < toIndex ? toIndex - 1 : toIndex,
+                        masterIndex - 1
+                    );
+
+                    // Dropping a track where it already is changes nothing.
+                    if (
+                        fromIndex === -1 ||
+                        current[fromIndex].isMaster ||
+                        insertAt === fromIndex
+                    ) {
+                        return current;
+                    }
+
+                    const reordered = current.filter(
+                        ({ id }) => id !== trackId
+                    );
+
+                    reordered.splice(insertAt, 0, current[fromIndex]);
+
+                    return reordered;
+                }),
             toggleTrackSolo: (id) =>
                 updateTrack(id, ({ soloed }) => ({ soloed: !soloed })),
             addEffect: (trackId, type) => {
@@ -851,6 +1057,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         openProject,
         bounceSong,
         isBouncing,
+        isBounceDialogOpen,
+        trackPendingRemoval,
+        pendingRemovalId,
+        removeTrack,
+        requestTrackRemoval,
         selection,
         openEffectIds,
         loop,

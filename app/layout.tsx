@@ -1,20 +1,30 @@
-import { Geist, Geist_Mono } from "next/font/google";
-
-import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import type { Metadata, Viewport } from "next";
+import { Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import { ReactNode } from "react";
 import "./globals.css";
 
-const geistSans = Geist({
+const uiFont = Instrument_Sans({
     subsets: ["latin"],
-    variable: "--font-sans",
+    variable: "--font-ui",
 });
 
-const geistMono = Geist_Mono({
+/** Every number: the time display, readouts and values. */
+const numericFont = JetBrains_Mono({
     subsets: ["latin"],
-    variable: "--font-mono",
+    variable: "--font-numeric",
 });
+
+export const metadata: Metadata = {
+    title: "Nocturne",
+    description: "Make music in your browser.",
+};
+
+export const viewport: Viewport = {
+    colorScheme: "dark",
+    themeColor: "#121320",
+};
 
 interface RootLayoutProps {
     children: ReactNode;
@@ -22,20 +32,13 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
     return (
+        // Nocturne has no light theme.
         <html
             lang="en"
-            suppressHydrationWarning
-            className={cn(
-                "antialiased",
-                geistMono.variable,
-                "font-sans",
-                geistSans.variable
-            )}
+            className={cn("dark", uiFont.variable, numericFont.variable)}
         >
             <body>
-                <ThemeProvider defaultTheme="light">
-                    <TooltipProvider>{children}</TooltipProvider>
-                </ThemeProvider>
+                <TooltipProvider>{children}</TooltipProvider>
             </body>
         </html>
     );

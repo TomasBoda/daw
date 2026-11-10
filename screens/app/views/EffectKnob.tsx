@@ -85,7 +85,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
 
     return (
         <div className="flex w-14 flex-col items-center gap-0.5 select-none">
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] font-medium text-muted-foreground">
                 {spec.label}
             </span>
 
@@ -98,16 +98,23 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                 aria-valuenow={value}
                 aria-valuetext={spec.format(value)}
                 title="Drag up or down. Shift for fine control, double-click to reset."
-                className="cursor-ns-resize touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="cursor-ns-resize touch-none rounded-full outline-none"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onDoubleClick={() => onChange(spec.default)}
                 onKeyDown={handleKeyDown}
             >
                 <svg viewBox="0 0 40 40" className="size-10">
+                    <circle
+                        cx={20}
+                        cy={20}
+                        r={11.5}
+                        className="fill-muted stroke-black/40"
+                        strokeWidth={1}
+                    />
                     <g
                         fill="none"
-                        strokeWidth={3}
+                        strokeWidth={2.5}
                         strokeLinecap="round"
                         transform="rotate(135 20 20)"
                     >
@@ -117,7 +124,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                             r={16}
                             pathLength={100}
                             strokeDasharray={`${ARC_LENGTH} 100`}
-                            className="stroke-border"
+                            className="stroke-white/10"
                         />
                         <circle
                             cx={20}
@@ -125,15 +132,15 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                             r={16}
                             pathLength={100}
                             strokeDasharray={`${position * ARC_LENGTH} 100`}
-                            className="stroke-sky-500"
+                            className="stroke-primary"
                         />
                     </g>
                     <line
                         x1={20}
-                        y1={9}
+                        y1={10.5}
                         x2={20}
-                        y2={15}
-                        strokeWidth={2}
+                        y2={16}
+                        strokeWidth={1.8}
                         strokeLinecap="round"
                         className="stroke-foreground"
                         transform={`rotate(${position * SWEEP_DEGREES - SWEEP_DEGREES / 2} 20 20)`}
@@ -141,7 +148,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                 </svg>
             </div>
 
-            <span className="font-mono text-[10px] whitespace-nowrap tabular-nums">
+            <span className="font-mono text-[10px] whitespace-nowrap text-foreground/90">
                 {spec.format(value)}
             </span>
         </div>
