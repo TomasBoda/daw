@@ -123,6 +123,7 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
 - **Pause** holds the playhead. **Stop** returns to the last place the playhead was set, or the loop start. **Reset** stops and goes to bar 1.
 - **Play with a loop** always starts at the loop start, including after Pause. Scrubbing the ruler during playback uses `resume` so it doesn't jump.
+- **Following the playhead:** the timeline pages along with the playhead, like Logic's Catch. Scrolling the playhead out of view stops this, so the song can be explored during playback. It catches up again once the playhead is back in view, or on play, pause, stop or a move of the playhead.
 - **Space** toggles play and pause. **Enter** goes to the start and keeps the current play state.
 - **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.

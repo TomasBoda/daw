@@ -75,9 +75,28 @@ interface PlayheadFollowerProps {
     scrollRef: RefObject<HTMLDivElement | null>;
 }
 
-/** Scrolls the timeline whenever the playhead leaves the visible area. */
+/** Whether the playhead at `x` is in view, short of the right margin. */
+const isInView = (scroller: HTMLDivElement, x: number) => {
+    // The sidebar covers the left of the shared scroller, so the timeline
+    // shows from `scrollLeft` onwards in its own coordinates.
+    const visibleEnd =
+        scroller.scrollLeft + scroller.clientWidth - SIDEBAR_WIDTH;
+
+    return x >= scroller.scrollLeft && x <= visibleEnd - FOLLOW_MARGIN;
+};
+
+/**
+ * Scrolls the timeline whenever the playhead leaves the visible area, like
+ * Logic's Catch. Scrolling the playhead out of view stops this, so the user
+ * can look around during playback. It catches up again once the playhead is
+ * back in view, or when the transport changes or the playhead is moved.
+ */
 const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
     const position = usePlayhead();
+    const { transportState, getPlayhead } = useDaw();
+    const isFollowing = useRef(true);
+    /** The last scroll position seen, to tell the user's scrolls from ours. */
+    const knownScrollLeft = useRef(0);
 
     useEffect(() => {
         const scroller = scrollRef.current;
@@ -86,16 +105,48 @@ const PlayheadFollower = ({ scrollRef }: PlayheadFollowerProps) => {
             return;
         }
 
-        // The sidebar covers the left of the shared scroller, so the timeline
-        // shows from `scrollLeft` onwards in its own coordinates.
-        const x = position * PIXELS_PER_SECOND;
-        const visibleEnd =
-            scroller.scrollLeft + scroller.clientWidth - SIDEBAR_WIDTH;
+        const handleScroll = () => {
+            // Our own scrolling and vertical scrolls leave this unchanged.
+            if (Math.abs(scroller.scrollLeft - knownScrollLeft.current) <= 1) {
+                return;
+            }
 
-        if (x < scroller.scrollLeft || x > visibleEnd - FOLLOW_MARGIN) {
-            scroller.scrollLeft = Math.max(x - FOLLOW_MARGIN, 0);
+            knownScrollLeft.current = scroller.scrollLeft;
+            isFollowing.current = isInView(
+                scroller,
+                getPlayhead() * PIXELS_PER_SECOND
+            );
+        };
+
+        scroller.addEventListener("scroll", handleScroll, { passive: true });
+
+        return () => scroller.removeEventListener("scroll", handleScroll);
+    }, [scrollRef, getPlayhead]);
+
+    // Declared first, so it runs before the effect below on the same render.
+    useEffect(() => {
+        isFollowing.current = true;
+    }, [transportState]);
+
+    useEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
         }
-    }, [position, scrollRef]);
+
+        const x = position * PIXELS_PER_SECOND;
+
+        // Outside playback, the playhead only moves when the user moves it.
+        if (transportState !== "playing" || isInView(scroller, x)) {
+            isFollowing.current = true;
+        }
+
+        if (isFollowing.current && !isInView(scroller, x)) {
+            scroller.scrollLeft = Math.max(x - FOLLOW_MARGIN, 0);
+            knownScrollLeft.current = scroller.scrollLeft;
+        }
+    }, [position, transportState, scrollRef]);
 
     return null;
 };
