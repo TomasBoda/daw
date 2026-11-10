@@ -75,6 +75,12 @@ export const MIN_REGION_DURATION = 0.25;
  * as each piece has room for its fade in and fade out.
  */
 export const MIN_SPLIT_DURATION = REGION_FADE_SECONDS * 2;
+/**
+ * How far Option-dragging an edge can squash or prolong a region: from twice
+ * as fast to half as fast. Beyond that, stretching starts to sound smeared.
+ */
+export const MIN_STRETCH = 0.5;
+export const MAX_STRETCH = 2;
 
 /**
  * How finely the outline is traced. Enough for crisp detail up to 2.5 times the

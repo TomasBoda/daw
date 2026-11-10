@@ -13,18 +13,31 @@ export interface Region {
     name: string;
     /** Where the region begins on the timeline, in seconds. */
     startTime: number;
-    /** Where the region begins inside its audio. Above 0 once trimmed. */
+    /**
+     * Where the region begins inside its audio. Above 0 once trimmed. Like
+     * `duration` and `audioDuration`, it is measured in the stretched audio,
+     * which is what plays, so it lines up with the timeline.
+     */
     audioOffset: number;
     /** The length currently kept, in seconds. */
     duration: number;
     /** The full length of the audio, which trimming can never go past. */
     audioDuration: number;
+    /**
+     * How many times its original length the audio plays, with its pitch
+     * kept: 1 as recorded, below 1 squashed (faster), above prolonged.
+     */
+    stretch: number;
 }
 
 export type RegionRange = Pick<
     Region,
     "startTime" | "audioOffset" | "duration"
 >;
+
+/** A range that also changes how far the audio is stretched. */
+export type StretchRange = RegionRange &
+    Pick<Region, "audioDuration" | "stretch">;
 
 export interface EffectInstance {
     id: string;

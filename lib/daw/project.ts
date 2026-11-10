@@ -11,8 +11,10 @@ import {
     MASTER_TRACK_ID,
     MAX_BPM,
     MAX_PAN,
+    MAX_STRETCH,
     MIN_BPM,
     MIN_PAN,
+    MIN_STRETCH,
 } from "../constants";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
 import type { Loop } from "./timeline";
@@ -119,6 +121,7 @@ export const createProjectArchive = async (
                 audioOffset: region.audioOffset,
                 duration: region.duration,
                 audioDuration: region.audioDuration,
+                stretch: region.stretch,
             })),
         })),
     };
@@ -154,6 +157,19 @@ const asNumber = (value: unknown) =>
 
 const asTime = (value: unknown) =>
     asNumber(value) >= 0 ? (value as number) : failInvalid();
+
+/** Projects from before stretching have none, so they play as recorded. */
+const asStretch = (value: unknown) => {
+    if (value === undefined) {
+        return 1;
+    }
+
+    const stretch = asNumber(value);
+
+    return stretch >= MIN_STRETCH && stretch <= MAX_STRETCH
+        ? stretch
+        : failInvalid();
+};
 
 const readLoop = (value: unknown): Loop | null => {
     if (value === null || value === undefined) {
@@ -269,6 +285,7 @@ export const readProjectArchive = async (
             audioOffset: asTime(raw.audioOffset),
             duration: asTime(raw.duration),
             audioDuration: asTime(raw.audioDuration),
+            stretch: asStretch(raw.stretch),
         };
     };
 

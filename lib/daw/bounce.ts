@@ -7,7 +7,7 @@ import {
     WAV_BIT_DEPTHS,
 } from "../constants";
 import type { AudioFormat } from "./audioEncoding";
-import type { EffectInstance, Track } from "./tracks";
+import type { EffectInstance, Region, Track } from "./tracks";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
 
@@ -83,7 +83,7 @@ const connectChain = (
  */
 const buildGraph = (
     tracks: Track[],
-    getBuffer: (audioId: string) => AudioBuffer | undefined,
+    getBuffer: (region: Region) => AudioBuffer | undefined,
     { start, end }: RenderSpan
 ): OfflineGraph => {
     const graph: OfflineGraph = { nodes: [], processors: [] };
@@ -116,7 +116,7 @@ const buildGraph = (
         connectChain(graph, input, track.effects, fader);
 
         for (const region of track.regions) {
-            const buffer = getBuffer(region.audioId);
+            const buffer = getBuffer(region);
             const regionEnd = region.startTime + region.duration;
 
             if (!buffer || regionEnd <= start || region.startTime >= end) {
@@ -218,7 +218,7 @@ interface RenderOptions {
  */
 export const renderSong = async (
     tracks: Track[],
-    getBuffer: (audioId: string) => AudioBuffer | undefined,
+    getBuffer: (region: Region) => AudioBuffer | undefined,
     { span, sampleRate, includeTail }: RenderOptions
 ): Promise<AudioBuffer | null> => {
     const spanSeconds = span.end - span.start;

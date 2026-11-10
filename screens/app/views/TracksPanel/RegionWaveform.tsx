@@ -12,8 +12,12 @@ interface RegionWaveformProps {
 export const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
     const { getWaveform } = useDaw();
     const waveform = getWaveform(region.audioId);
-    const visibleStart = region.audioOffset * WAVEFORM_COLUMNS_PER_SECOND;
-    const visibleWidth = region.duration * WAVEFORM_COLUMNS_PER_SECOND;
+    // The outline is traced from the original audio, so a stretched region
+    // shows the stretch by spreading it over its own length.
+    const visibleStart =
+        (region.audioOffset / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
+    const visibleWidth =
+        (region.duration / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
 
     if (!waveform) {
         return null;

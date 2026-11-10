@@ -1,4 +1,5 @@
 import { useDaw } from "@/hooks/useDaw";
+import { formatStretch } from "@/lib/daw/format";
 import { isTrackSilenced, type Region, type Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { ComponentProps, CSSProperties } from "react";
@@ -43,8 +44,17 @@ export const RegionBlock = ({
             }
             {...props}
         >
-            <div className="flex h-4.25 items-center truncate bg-(--region) px-1.5 text-[11px] leading-none font-semibold text-black/75">
-                {region.name}
+            <div className="flex h-4.25 items-center gap-1.5 bg-(--region) px-1.5 text-[11px] leading-none font-semibold text-black/75">
+                <span className="min-w-0 truncate">{region.name}</span>
+
+                {region.stretch !== 1 && (
+                    <span
+                        className="shrink-0 font-mono text-[10px] font-medium text-black/55"
+                        title={`Stretched to ${formatStretch(region.stretch)} of its original length`}
+                    >
+                        {formatStretch(region.stretch)}
+                    </span>
+                )}
             </div>
             <RegionWaveform region={region} volume={track.volume} />
             {children}

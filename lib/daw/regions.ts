@@ -1,5 +1,10 @@
-import { MIN_REGION_DURATION, MIN_SPLIT_DURATION } from "../constants";
-import type { Region, RegionRange } from "./tracks";
+import {
+    MAX_STRETCH,
+    MIN_REGION_DURATION,
+    MIN_SPLIT_DURATION,
+    MIN_STRETCH,
+} from "../constants";
+import type { Region, RegionRange, StretchRange } from "./tracks";
 
 /** Lets regions sit flush against each other despite rounding errors. */
 const EPSILON = 1e-6;
@@ -93,6 +98,62 @@ export const trimRegionEnd = (
     );
 
     return { startTime, audioOffset, duration: end - startTime };
+};
+
+/**
+ * Moves one edge of a region and squashes or prolongs its audio to fill the
+ * new length, keeping the other edge in place. The stretch is always worked
+ * out from the original audio, so stretching again never compounds. It stops
+ * at the stretch limits, the minimum length and the neighbouring regions.
+ */
+export const stretchRegionEdge = (
+    region: Region,
+    others: Region[],
+    edge: "start" | "end",
+    desiredEdge: number
+): StretchRange => {
+    const start = region.startTime;
+    const end = region.startTime + region.duration;
+    // The part of the original audio the region plays, in original seconds.
+    const sourceDuration = region.duration / region.stretch;
+    const room =
+        edge === "start"
+            ? end -
+              Math.max(
+                  0,
+                  ...others
+                      .map((other) => other.startTime + other.duration)
+                      .filter((otherEnd) => otherEnd <= start + EPSILON)
+              )
+            : Math.min(
+                  Infinity,
+                  ...others
+                      .map((other) => other.startTime)
+                      .filter((otherStart) => otherStart >= end - EPSILON)
+              ) - start;
+    const desiredDuration =
+        edge === "start" ? end - desiredEdge : desiredEdge - start;
+    const duration = Math.min(
+        Math.min(
+            Math.max(
+                desiredDuration,
+                MIN_REGION_DURATION,
+                sourceDuration * MIN_STRETCH
+            ),
+            sourceDuration * MAX_STRETCH
+        ),
+        room
+    );
+    const stretch = duration / sourceDuration;
+    const scale = stretch / region.stretch;
+
+    return {
+        startTime: edge === "start" ? end - duration : start,
+        audioOffset: region.audioOffset * scale,
+        duration,
+        audioDuration: region.audioDuration * scale,
+        stretch,
+    };
 };
 
 export const isRangeFree = (

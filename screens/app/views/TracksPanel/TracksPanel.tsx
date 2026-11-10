@@ -18,6 +18,7 @@ import { RegionClip } from "./RegionClip";
 import { RegionGestureContext, type RegionGesture } from "./RegionGesture";
 import { ScaleContext } from "./ScaleContext";
 import { TimelineRuler } from "./TimelineRuler";
+import { useOptionKey } from "./useOptionKey";
 import { useRegionMarquee } from "./useRegionMarquee";
 
 /** How much one trackpad pinch step zooms. */
@@ -39,6 +40,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
     );
     const { marquee, handlers: marqueeHandlers } =
         useRegionMarquee(pixelsPerSecond);
+    const isOptionDown = useOptionKey();
     const regionGestureValue = useMemo(
         () => ({ gesture: regionGesture, setGesture: setRegionGesture }),
         [regionGesture]
@@ -154,7 +156,9 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                     <TimelineRuler />
 
                     <div
-                        className="relative flex-1 touch-none bg-background select-none"
+                        // Region edges stretch instead of trimming with Option.
+                        data-stretch={isOptionDown || undefined}
+                        className="group/lanes relative flex-1 touch-none bg-background select-none"
                         style={getGridStyle(bpm, pixelsPerSecond)}
                         {...marqueeHandlers}
                     >

@@ -3,10 +3,16 @@ import { DRAG_THRESHOLD, TRACK_HEIGHT } from "@/lib/constants";
 import {
     findNearestFreeStart,
     isRangeFree,
+    stretchRegionEdge,
     trimRegionEnd,
     trimRegionStart,
 } from "@/lib/daw/regions";
-import type { Region, RegionRange, Track } from "@/lib/daw/tracks";
+import type {
+    Region,
+    RegionRange,
+    StretchRange,
+    Track,
+} from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { PointerEvent, useRef } from "react";
 import { RegionBlock } from "./RegionBlock";
@@ -49,10 +55,16 @@ const getRange = ({ startTime, audioOffset, duration }: Region) => ({
     duration,
 });
 
+const getStretchRange = (region: Region): StretchRange => ({
+    ...getRange(region),
+    audioDuration: region.audioDuration,
+    stretch: region.stretch,
+});
+
 /**
- * A region on its lane: drag to move, Alt-drag to copy, edges to trim, and
- * Cmd+click to add it to the selection or take it out. Selected regions move,
- * copy and trim together.
+ * A region on its lane: drag to move, Alt-drag to copy, edges to trim, Alt on
+ * an edge to stretch, and Cmd+click to add it to the selection or take it
+ * out. Selected regions move, copy, trim and stretch together.
  */
 export const RegionClip = ({ track, region }: RegionClipProps) => {
     const {
@@ -62,6 +74,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         moveRegions,
         copyRegions,
         trimRegions,
+        stretchRegions,
         selectRegion,
     } = useDaw();
     const { gesture, setGesture } = useRegionGesture();
@@ -72,9 +85,12 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
 
     const ownGesture = gesture?.regionIds.includes(region.id) ? gesture : null;
     const move = ownGesture?.kind === "move" ? ownGesture : null;
-    const trim = ownGesture?.kind === "trim" ? ownGesture : null;
-    const shownRegion = trim
-        ? { ...region, ...trim.ranges.get(region.id) }
+    const resize =
+        ownGesture?.kind === "trim" || ownGesture?.kind === "stretch"
+            ? ownGesture
+            : null;
+    const shownRegion = resize
+        ? { ...region, ...resize.ranges.get(region.id) }
         : region;
     const trackIndex = tracks.indexOf(track);
     const dragTrack = move
@@ -139,7 +155,23 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         const edge = (event.target as HTMLElement).dataset.trimEdge as
             TrimEdge | undefined;
 
-        if (edge && !event.altKey) {
+        if (edge && event.altKey) {
+            setGesture({
+                kind: "stretch",
+                regionIds,
+                edge,
+                ranges: new Map(
+                    locate(regionIds).map((placed) => [
+                        placed.region.id,
+                        getStretchRange(placed.region),
+                    ])
+                ),
+            });
+
+            return;
+        }
+
+        if (edge) {
             setGesture({
                 kind: "trim",
                 regionIds,
@@ -164,6 +196,20 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         });
     };
 
+    /** How far the pressed region's edge has moved, once snapped. */
+    const getEdgeShift = (
+        event: PointerEvent<HTMLDivElement>,
+        edge: TrimEdge,
+        deltaSeconds: number
+    ) => {
+        const pressedEdge =
+            edge === "start"
+                ? region.startTime
+                : region.startTime + region.duration;
+
+        return snap(pressedEdge + deltaSeconds, event) - pressedEdge;
+    };
+
     /**
      * Moves the same edge of every region by the same time: the pressed
      * region's edge snaps, and the others follow it by that amount. Each still
@@ -175,11 +221,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         edge: TrimEdge,
         deltaSeconds: number
     ) => {
-        const pressedEdge =
-            edge === "start"
-                ? region.startTime
-                : region.startTime + region.duration;
-        const shift = snap(pressedEdge + deltaSeconds, event) - pressedEdge;
+        const shift = getEdgeShift(event, edge, deltaSeconds);
 
         return new Map<string, RegionRange>(
             locate(regionIds).map(({ region: each, track: owner }) => {
@@ -196,6 +238,33 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
                           ),
                 ];
             })
+        );
+    };
+
+    /**
+     * Stretches the same edge of every region by the same time, as trimming
+     * does. Each stops at the stretch limits and its neighbours.
+     */
+    const getStretchedRanges = (
+        event: PointerEvent<HTMLDivElement>,
+        regionIds: string[],
+        edge: TrimEdge,
+        deltaSeconds: number
+    ) => {
+        const shift = getEdgeShift(event, edge, deltaSeconds);
+
+        return new Map<string, StretchRange>(
+            locate(regionIds).map(({ region: each, track: owner }) => [
+                each.id,
+                stretchRegionEdge(
+                    each,
+                    owner.regions.filter(({ id }) => id !== each.id),
+                    edge,
+                    edge === "start"
+                        ? each.startTime + shift
+                        : each.startTime + each.duration + shift
+                ),
+            ])
         );
     };
 
@@ -295,6 +364,20 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
             return;
         }
 
+        if (gesture.kind === "stretch") {
+            setGesture({
+                ...gesture,
+                ranges: getStretchedRanges(
+                    event,
+                    gesture.regionIds,
+                    gesture.edge,
+                    deltaX / pixelsPerSecond
+                ),
+            });
+
+            return;
+        }
+
         const hasMoved = gesture.deltaSeconds !== 0 || gesture.deltaLanes !== 0;
 
         // The original occupies its own spot, so even a tiny movement would
@@ -320,13 +403,31 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         }
     };
 
-    const handlePointerUp = () => {
+    const handlePointerUp = async () => {
         const pressed = press.current;
 
         press.current = null;
 
         if (!pressed || !gesture) {
             setGesture(null);
+
+            return;
+        }
+
+        if (gesture.kind === "stretch") {
+            const hasChanged = locate(gesture.regionIds).some(
+                ({ region: each }) =>
+                    gesture.ranges.get(each.id)?.stretch !== each.stretch
+            );
+
+            if (hasChanged) {
+                // Keeps showing the new size while the audio renders, rather
+                // than springing back until it's ready.
+                await stretchRegions(gesture.ranges);
+            }
+
+            // Unless another drag has started meanwhile.
+            setGesture((current) => (current === gesture ? null : current));
 
             return;
         }
@@ -364,8 +465,10 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
     };
 
     const getCursorClass = () => {
-        if (trim) {
-            return "cursor-ew-resize";
+        if (resize) {
+            return resize.kind === "stretch"
+                ? "cursor-col-resize"
+                : "cursor-ew-resize";
         }
 
         return isCopying ? "cursor-copy" : "cursor-grab active:cursor-grabbing";

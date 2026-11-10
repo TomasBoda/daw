@@ -83,6 +83,12 @@ export const formatMegabytes = (bytes: number) =>
 export const formatCount = (count: number, noun: string) =>
     `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+// Regions
+
+/** A stretched region's length against its original: "92.6%". */
+export const formatStretch = (stretch: number) =>
+    `${(stretch * 100).toFixed(1)}%`;
+
 // Library
 
 /** "108 BPM · E minor · 4 bars", or whichever parts a sound has. */

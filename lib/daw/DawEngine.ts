@@ -10,6 +10,7 @@ import { getEffectDefinition } from "./effects/registry";
 import { renderSong } from "./bounce";
 import { LibraryPreview } from "./library/preview";
 import { Metronome } from "./metronome";
+import { stretchAudio } from "./stretch/stretchAudio";
 import type { Loop } from "./timeline";
 import type { EffectInstance, Region, RegionRange, Track } from "./tracks";
 import { createWaveform } from "./waveform";
@@ -51,7 +52,14 @@ interface TrackChannel {
 interface RegionVoice extends RegionRange {
     player: Tone.Player;
     trackId: string;
+    /** Which audio the player holds, from `getStretchKey`. */
+    bufferKey: string;
 }
+
+type StretchedAudio = Pick<Region, "audioId" | "stretch">;
+
+const getStretchKey = ({ audioId, stretch }: StretchedAudio) =>
+    `${audioId}@${stretch}`;
 
 type Listener = () => void;
 
@@ -71,6 +79,12 @@ const QUEUE_INTERVAL = 0.025;
  */
 export class DawEngine {
     private buffers = new Map<string, AudioBuffer>();
+    /**
+     * Stretched copies of the audio, by `getStretchKey`. Each is rendered
+     * before any region refers to it, so playback never waits for one.
+     */
+    private stretchedBuffers = new Map<string, AudioBuffer>();
+    private pendingStretches = new Map<string, Promise<void>>();
     /** The original files, which is what a saved project contains. */
     private audioFiles = new Map<string, File>();
     private waveforms = new Map<string, string>();
@@ -110,11 +124,47 @@ export class DawEngine {
     }
 
     /**
-     * Clears the whole song and keeps only these files. Decoding comes first,
-     * so a damaged file leaves the current song playing untouched. Once
-     * `signal` aborts, it throws instead of replacing anything.
+     * Renders the stretched audio a region needs before it can play, unless
+     * it exists already. Copies, pastes and splits share their region's.
      */
-    async replaceAudio(files: Map<string, File>, signal?: AbortSignal) {
+    prepareStretch(audio: StretchedAudio) {
+        const key = getStretchKey(audio);
+
+        if (audio.stretch === 1 || this.stretchedBuffers.has(key)) {
+            return Promise.resolve();
+        }
+
+        let pending = this.pendingStretches.get(key);
+
+        if (!pending) {
+            const buffer = this.buffers.get(audio.audioId);
+
+            if (!buffer) {
+                return Promise.reject(new Error("The audio isn't loaded"));
+            }
+
+            pending = stretchAudio(buffer, audio.stretch)
+                .then((stretched) => {
+                    this.stretchedBuffers.set(key, stretched);
+                })
+                .finally(() => this.pendingStretches.delete(key));
+            this.pendingStretches.set(key, pending);
+        }
+
+        return pending;
+    }
+
+    /**
+     * Clears the whole song and keeps only these files, with the stretched
+     * audio its regions need. Decoding and stretching come first, so a damaged
+     * file leaves the current song playing untouched. Once `signal` aborts, it
+     * throws instead of replacing anything.
+     */
+    async replaceAudio(
+        files: Map<string, File>,
+        signal?: AbortSignal,
+        stretched: StretchedAudio[] = []
+    ) {
         // Everything is scheduled by hand, so Tone's scheduling lookahead would
         // only make the transport report a position ahead of what is audible.
         Tone.getContext().lookAhead = 0;
@@ -126,11 +176,34 @@ export class DawEngine {
             )
         );
 
+        const buffers = new Map(
+            decoded.map(([audioId, { buffer }]) => [audioId, buffer])
+        );
+        const needed = new Map(
+            stretched
+                .filter(({ stretch }) => stretch !== 1)
+                .map((audio) => [getStretchKey(audio), audio])
+        );
+        const rendered = await Promise.all(
+            [...needed].map(async ([key, { audioId, stretch }]) => {
+                const buffer = buffers.get(audioId);
+
+                if (!buffer) {
+                    throw new Error(`No audio to stretch for ${key}`);
+                }
+
+                return [key, await stretchAudio(buffer, stretch)] as const;
+            })
+        );
+
         // A song that loaded meanwhile must not lose its audio to this one.
         signal?.throwIfAborted();
         this.unload();
         decoded.forEach(([audioId, audio]) => {
             this.storeAudio(audioId, audio);
+        });
+        rendered.forEach(([key, buffer]) => {
+            this.stretchedBuffers.set(key, buffer);
         });
     }
 
@@ -147,6 +220,7 @@ export class DawEngine {
         this.channels.clear();
         this.metronome.dispose();
         this.buffers.clear();
+        this.stretchedBuffers.clear();
         this.audioFiles.clear();
         this.waveforms.clear();
         this.returnPosition = 0;
@@ -342,7 +416,7 @@ export class DawEngine {
 
     /** Renders part of the song as heard, faster than real time. */
     bounce = (tracks: Track[], options: Parameters<typeof renderSong>[2]) =>
-        renderSong(tracks, (audioId) => this.buffers.get(audioId), options);
+        renderSong(tracks, this.getRegionBuffer, options);
 
     /** The rate audio is decoded and played at, and bounces default to. */
     getSampleRate = () => Tone.getContext().sampleRate;
@@ -406,6 +480,12 @@ export class DawEngine {
         this.audioFiles.set(audioId, file);
         this.waveforms.set(audioId, createWaveform(buffer));
     }
+
+    /** The audio a region plays: its original, or its stretched copy. */
+    private getRegionBuffer = (region: StretchedAudio) =>
+        region.stretch === 1
+            ? this.buffers.get(region.audioId)
+            : this.stretchedBuffers.get(getStretchKey(region));
 
     private getChannel(trackId: string): TrackChannel {
         return this.channels.get(trackId) ?? this.createChannel(trackId);
@@ -505,14 +585,14 @@ export class DawEngine {
         destination: Tone.ToneAudioNode
     ) {
         let voice = this.regionVoices.get(region.id);
+        const buffer = this.getRegionBuffer(region);
+        const bufferKey = getStretchKey(region);
+
+        if (!buffer) {
+            return;
+        }
 
         if (!voice) {
-            const buffer = this.buffers.get(region.audioId);
-
-            if (!buffer) {
-                return;
-            }
-
             voice = {
                 player: new Tone.Player({
                     url: buffer,
@@ -520,6 +600,7 @@ export class DawEngine {
                     fadeOut: REGION_FADE_SECONDS,
                 }).connect(destination),
                 trackId,
+                bufferKey,
                 startTime: region.startTime,
                 audioOffset: region.audioOffset,
                 duration: region.duration,
@@ -536,7 +617,15 @@ export class DawEngine {
             voice.trackId = trackId;
         }
 
+        const isRestretched = voice.bufferKey !== bufferKey;
+
+        if (isRestretched) {
+            voice.player.buffer = new Tone.ToneAudioBuffer(buffer);
+            voice.bufferKey = bufferKey;
+        }
+
         if (
+            isRestretched ||
             voice.startTime !== region.startTime ||
             voice.audioOffset !== region.audioOffset ||
             voice.duration !== region.duration

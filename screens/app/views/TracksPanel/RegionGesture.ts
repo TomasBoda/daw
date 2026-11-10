@@ -1,10 +1,10 @@
-import type { RegionRange } from "@/lib/daw/tracks";
-import { createContext, useContext } from "react";
+import type { RegionRange, StretchRange } from "@/lib/daw/tracks";
+import { createContext, Dispatch, SetStateAction, useContext } from "react";
 import type { TrimEdge } from "./TrimHandle";
 
 /**
  * A drag that changes regions, shared by every clip it involves, so selected
- * regions move or trim together. The clip that was pressed drives it, and each
+ * regions move, trim or stretch together. The clip that was pressed drives it, and each
  * clip in `regionIds` draws itself from it until the pointer is released.
  */
 export type RegionGesture =
@@ -22,11 +22,18 @@ export type RegionGesture =
           regionIds: string[];
           edge: TrimEdge;
           ranges: Map<string, RegionRange>;
+      }
+    | {
+          /** Option-drag on an edge: squashes or prolongs the audio. */
+          kind: "stretch";
+          regionIds: string[];
+          edge: TrimEdge;
+          ranges: Map<string, StretchRange>;
       };
 
 interface RegionGestureContextValue {
     gesture: RegionGesture | null;
-    setGesture: (gesture: RegionGesture | null) => void;
+    setGesture: Dispatch<SetStateAction<RegionGesture | null>>;
 }
 
 export const RegionGestureContext = createContext<RegionGestureContextValue>({

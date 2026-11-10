@@ -53,6 +53,7 @@ import {
     type EffectInstance,
     type Region,
     type RegionRange,
+    type StretchRange,
     type Track,
 } from "@/lib/daw/tracks";
 import {
@@ -192,6 +193,11 @@ type DawContextType = {
         deltaLanes: number
     ) => void;
     trimRegions: (ranges: Map<string, RegionRange>) => void;
+    /**
+     * Squashes or prolongs regions to these ranges, once their stretched
+     * audio has rendered. Resolves when they have changed.
+     */
+    stretchRegions: (ranges: Map<string, StretchRange>) => Promise<void>;
     /**
      * Selects exactly these regions, as a selection rectangle does, leaving
      * the selected tracks alone. The first becomes the main region.
@@ -571,6 +577,28 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         []
     );
 
+    /** Changes regions on any track, leaving the rest of each one as it is. */
+    const updateRegions = useCallback(
+        (changes: Map<string, Partial<Region>>) =>
+            setTracks((current) =>
+                current.map((track) =>
+                    track.regions.some(({ id }) => changes.has(id))
+                        ? {
+                              ...track,
+                              regions: track.regions.map((region) => {
+                                  const change = changes.get(region.id);
+
+                                  return change
+                                      ? { ...region, ...change }
+                                      : region;
+                              }),
+                          }
+                        : track
+                )
+            ),
+        []
+    );
+
     /**
      * Puts audio on a track in the first free spot at or after the playhead,
      * with the track's importing spinner showing until it has decoded.
@@ -608,6 +636,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             audioOffset: 0,
                             duration,
                             audioDuration: duration,
+                            stretch: 1,
                         },
                     ],
                 }));
@@ -1031,7 +1060,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         async (picked: PickedProjectFile, signal?: AbortSignal) => {
             const project = await readProjectArchive(picked.file);
 
-            await engine.replaceAudio(project.audioFiles, signal);
+            await engine.replaceAudio(
+                project.audioFiles,
+                signal,
+                project.tracks.flatMap(({ regions }) => regions)
+            );
 
             replaceSong(
                 {
@@ -1634,6 +1667,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                             audioOffset: 0,
                                             duration,
                                             audioDuration: duration,
+                                            stretch: 1,
                                         },
                                     ],
                                 }));
@@ -1735,23 +1769,31 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     };
                 });
             },
-            trimRegions: (ranges) =>
-                setTracks((current) =>
-                    current.map((track) =>
-                        track.regions.some(({ id }) => ranges.has(id))
-                            ? {
-                                  ...track,
-                                  regions: track.regions.map((region) => {
-                                      const range = ranges.get(region.id);
+            trimRegions: updateRegions,
+            stretchRegions: async (ranges) => {
+                const regions = tracks
+                    .flatMap((track) => track.regions)
+                    .filter(({ id }) => ranges.has(id));
 
-                                      return range
-                                          ? { ...region, ...range }
-                                          : region;
-                                  }),
-                              }
-                            : track
-                    )
-                ),
+                try {
+                    await Promise.all(
+                        regions.map(({ id, audioId }) =>
+                            engine.prepareStretch({
+                                audioId,
+                                stretch: (ranges.get(id) as StretchRange)
+                                    .stretch,
+                            })
+                        )
+                    );
+                } catch (error) {
+                    console.warn("Failed to stretch audio", error);
+                    setNotice("Couldn't stretch that audio");
+
+                    return;
+                }
+
+                updateRegions(ranges);
+            },
             selectTrack: (trackId, mode = "only") =>
                 setSelection((current) => {
                     const isSelected = current.trackIds.includes(trackId);
@@ -2009,6 +2051,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         loop,
         transportState,
         updateTrack,
+        updateRegions,
         placeAudio,
         updateEffects,
         updateEffect,
