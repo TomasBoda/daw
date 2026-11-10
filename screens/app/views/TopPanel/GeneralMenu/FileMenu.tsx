@@ -9,6 +9,20 @@ import {
 import { useDaw } from "@/hooks/useDaw";
 import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
+// No ⌘N, as browsers keep it for a new window and pages can't claim it.
+const NewButton = () => {
+    const daw = useDaw();
+
+    return (
+        <DropdownMenuItem
+            disabled={daw.status !== "ready"}
+            onClick={daw.newProject}
+        >
+            New
+        </DropdownMenuItem>
+    );
+};
+
 const OpenButton = () => {
     const daw = useDaw();
 
@@ -65,7 +79,7 @@ const BounceButton = () => {
     );
 };
 
-/** Opening, saving and bouncing the project. */
+/** Starting, opening, saving and bouncing the project. */
 export const FileMenu = () => (
     <DropdownMenu>
         <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
@@ -73,6 +87,7 @@ export const FileMenu = () => (
         </DropdownMenuTrigger>
 
         <DropdownMenuContent className="w-52">
+            <NewButton />
             <OpenButton />
 
             <DropdownMenuSeparator />

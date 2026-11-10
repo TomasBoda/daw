@@ -6,9 +6,11 @@ import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows/EffectWindows";
 import { MixerPanel } from "./views/MixerPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
+import { SavingDialog } from "./views/SavingDialog";
 import { SidebarPanel } from "./views/SidebarPanel/SidebarPanel";
 import { TopPanel } from "./views/TopPanel/TopPanel";
 import { TracksPanel } from "./views/TracksPanel/TracksPanel";
+import { UnsavedChangesDialog } from "./views/UnsavedChangesDialog";
 
 export const AppScreen = () => {
     const daw = useDaw();
@@ -36,6 +38,8 @@ export const AppScreen = () => {
 
             <EffectWindows />
             <RemoveTrackDialog />
+            <UnsavedChangesDialog />
+            <SavingDialog />
         </div>
     );
 };

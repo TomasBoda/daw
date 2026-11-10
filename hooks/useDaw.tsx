@@ -42,6 +42,7 @@ import {
     INITIAL_TRACKS,
     createEmptyTrack,
     createId,
+    createNewSongTracks,
     type EffectInstance,
     type Region,
     type RegionRange,
@@ -83,7 +84,20 @@ type DawContextType = {
     /** Saves over the current file, or asks where if it has never been saved. */
     saveProject: () => void;
     saveProjectAs: () => void;
+    /** True while a save writes, after any file picker has closed. */
+    isSaving: boolean;
     openProject: () => void;
+    /** Starts an empty project, asking first if there are unsaved changes. */
+    newProject: () => void;
+    /**
+     * What unsaved changes are holding up, such as "start a new project",
+     * while the user decides whether to save them.
+     */
+    unsavedChangesAction: string | null;
+    /** Saves, then carries on. Cancelling the save keeps the question open. */
+    saveAndContinue: () => void;
+    discardAndContinue: () => void;
+    cancelUnsavedChanges: () => void;
     /** Renders the song, or its loop, as heard and saves it as audio. */
     bounceSong: (settings: BounceSettings) => void;
     isBouncing: boolean;
@@ -178,6 +192,12 @@ interface Selection {
 
 const DawContext = createContext<DawContextType | undefined>(undefined);
 
+interface PendingAction {
+    /** Finishes the sentence "…if you … without saving". */
+    action: string;
+    proceed: () => void;
+}
+
 interface DawProviderProps {
     children: ReactNode;
 }
@@ -217,8 +237,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     /** Browsers refuse a second file picker while one is open. */
     const isProjectTaskRunning = useRef(false);
     const [isBouncing, setIsBouncing] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
     const [isBounceDialogOpen, setBounceDialogOpen] = useState(false);
     const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(
+        null
+    );
+    /** Held up by unsaved changes until the user saves or discards them. */
+    const [pendingAction, setPendingAction] = useState<PendingAction | null>(
         null
     );
     const trackPendingRemoval =
@@ -469,10 +494,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         setNotice(null);
     }, [engine, tracks, selection, updateTrack]);
 
+    /** Resolves with whether the project was saved, not cancelled or failed. */
     const saveTo = useCallback(
         async (handle: FileSystemFileHandle | null) => {
             if (isProjectTaskRunning.current || status !== "ready") {
-                return;
+                return false;
             }
 
             isProjectTaskRunning.current = true;
@@ -481,21 +507,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             try {
                 const saved = await writeProjectFile(
-                    () => createProjectArchive(song, engine.getAudioFile),
+                    () => {
+                        // Only once a file is chosen, so it never covers the
+                        // browser's save picker.
+                        setIsSaving(true);
+
+                        return createProjectArchive(song, engine.getAudioFile);
+                    },
                     projectName,
                     handle
                 );
 
-                if (saved) {
-                    projectHandle.current = saved.handle;
-                    setProjectName(saved.name);
-                    setSavedSong(song);
-                    setNotice(null);
+                if (!saved) {
+                    return false;
                 }
+
+                projectHandle.current = saved.handle;
+                setProjectName(saved.name);
+                setSavedSong(song);
+                setNotice(null);
+
+                return true;
             } catch (error) {
                 console.warn("Failed to save project", error);
                 setNotice(`Couldn't save "${projectName}"`);
+
+                return false;
             } finally {
+                setIsSaving(false);
                 isProjectTaskRunning.current = false;
             }
         },
@@ -568,6 +607,28 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [engine, tracks, loop, status, projectName]
     );
 
+    /** Swaps in a whole song, as opening or starting a project does. */
+    const replaceSong = useCallback(
+        (song: Song, name: string, handle: FileSystemFileHandle | null) => {
+            setTracks(song.tracks);
+            setLoop(song.loop);
+            setBpm(song.bpm);
+            setSavedSong(song);
+            setProjectName(name);
+            projectHandle.current = handle;
+            // The first track starts selected, so its keys and panels work.
+            setSelection({
+                trackId:
+                    song.tracks.find(({ isMaster }) => !isMaster)?.id ?? null,
+                regionId: null,
+            });
+            setOpenEffectIds([]);
+            // Its audio belongs to the project that was just closed.
+            setCopiedRegion(null);
+        },
+        []
+    );
+
     /** Replaces the whole song with a project, once its audio has decoded. */
     const loadProject = useCallback(
         async (picked: PickedProjectFile, signal?: AbortSignal) => {
@@ -575,26 +636,15 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             await engine.replaceAudio(project.audioFiles, signal);
 
-            setTracks(project.tracks);
-            setLoop(project.loop);
-            setBpm(project.bpm);
-            setSavedSong({
-                tracks: project.tracks,
-                loop: project.loop,
-                bpm: project.bpm,
-            });
-            setProjectName(getPickedProjectName(picked));
-            projectHandle.current = picked.handle;
-            // The first track starts selected, so its keys and panels work.
-            setSelection({
-                trackId:
-                    project.tracks.find(({ isMaster }) => !isMaster)?.id ??
-                    null,
-                regionId: null,
-            });
-            setOpenEffectIds([]);
-            // Its audio belongs to the project that was just closed.
-            setCopiedRegion(null);
+            replaceSong(
+                {
+                    tracks: project.tracks,
+                    loop: project.loop,
+                    bpm: project.bpm,
+                },
+                getPickedProjectName(picked),
+                picked.handle
+            );
             setStatus("ready");
 
             if (project.skippedEffects.length > 0) {
@@ -603,7 +653,47 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 );
             }
         },
-        [engine]
+        [engine, replaceSong]
+    );
+
+    /** Runs `proceed` at once, or after the user saves or discards changes. */
+    const proceedPastUnsavedChanges = useCallback(
+        (action: string, proceed: () => void) => {
+            if (hasUnsavedChanges) {
+                setPendingAction({ action, proceed });
+            } else {
+                proceed();
+            }
+        },
+        [hasUnsavedChanges]
+    );
+
+    const openPickedProject = useCallback(
+        async (picked: PickedProjectFile) => {
+            if (isProjectTaskRunning.current) {
+                return;
+            }
+
+            isProjectTaskRunning.current = true;
+            setStatus("loading");
+            setNotice(null);
+
+            try {
+                await loadProject(picked);
+            } catch (error) {
+                console.warn("Failed to open project", error);
+                setNotice(
+                    error instanceof ProjectFileError
+                        ? error.message
+                        : "Couldn't open that project"
+                );
+                // The song that was open is still there, untouched.
+                setStatus("ready");
+            } finally {
+                isProjectTaskRunning.current = false;
+            }
+        },
+        [loadProject]
     );
 
     const openProject = useCallback(async () => {
@@ -613,46 +703,56 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
         isProjectTaskRunning.current = true;
 
-        let isLoading = false;
+        let picked: PickedProjectFile | null = null;
 
         try {
-            const picked = await pickProjectFile();
-
-            if (!picked) {
-                return;
-            }
-
-            // Asked after picking, since a dialog would use up the user gesture
-            // that the file picker needs.
-            if (
-                hasUnsavedChanges &&
-                !window.confirm(
-                    `Discard unsaved changes to "${projectName}" and open "${getPickedProjectName(picked)}"?`
-                )
-            ) {
-                return;
-            }
-
-            isLoading = true;
-            setStatus("loading");
-            setNotice(null);
-
-            await loadProject(picked);
+            picked = await pickProjectFile();
         } catch (error) {
-            console.warn("Failed to open project", error);
-            setNotice(
-                error instanceof ProjectFileError
-                    ? error.message
-                    : "Couldn't open that project"
-            );
-
-            if (isLoading) {
-                setStatus("ready");
-            }
+            console.warn("Failed to pick a project", error);
+            setNotice("Couldn't open that project");
         } finally {
             isProjectTaskRunning.current = false;
         }
-    }, [status, hasUnsavedChanges, projectName, loadProject]);
+
+        if (picked) {
+            const chosen = picked;
+
+            // Asked after picking, since the file picker has to open straight
+            // from the user's click.
+            proceedPastUnsavedChanges(
+                `open "${getPickedProjectName(chosen)}"`,
+                () => openPickedProject(chosen)
+            );
+        }
+    }, [status, proceedPastUnsavedChanges, openPickedProject]);
+
+    const startNewProject = useCallback(async () => {
+        if (isProjectTaskRunning.current) {
+            return;
+        }
+
+        isProjectTaskRunning.current = true;
+
+        try {
+            await engine.replaceAudio(new Map());
+            replaceSong(
+                { tracks: createNewSongTracks(), loop: null, bpm: DEFAULT_BPM },
+                DEFAULT_PROJECT_NAME,
+                null
+            );
+            setNotice(null);
+        } finally {
+            isProjectTaskRunning.current = false;
+        }
+    }, [engine, replaceSong]);
+
+    const newProject = useCallback(() => {
+        if (isProjectTaskRunning.current || status !== "ready") {
+            return;
+        }
+
+        proceedPastUnsavedChanges("start a new project", startNewProject);
+    }, [status, proceedPastUnsavedChanges, startNewProject]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -723,7 +823,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             // A dialog handles its own keys, such as Enter and Escape.
             const isDialogOpen =
-                isBounceDialogOpen || pendingRemovalId !== null;
+                isSaving ||
+                isBounceDialogOpen ||
+                pendingRemovalId !== null ||
+                pendingAction !== null;
 
             if (
                 event.repeat ||
@@ -818,6 +921,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         requestTrackRemoval,
         isBounceDialogOpen,
         pendingRemovalId,
+        pendingAction,
+        isSaving,
         toggleBottomPanel,
         copySelectedRegion,
         pasteAtPlayhead,
@@ -848,7 +953,23 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             hasUnsavedChanges,
             saveProject,
             saveProjectAs,
+            isSaving,
             openProject,
+            newProject,
+            unsavedChangesAction: pendingAction?.action ?? null,
+            saveAndContinue: async () => {
+                if (pendingAction && (await saveProject())) {
+                    setPendingAction(null);
+                    pendingAction.proceed();
+                }
+            },
+            discardAndContinue: () => {
+                if (pendingAction) {
+                    setPendingAction(null);
+                    pendingAction.proceed();
+                }
+            },
+            cancelUnsavedChanges: () => setPendingAction(null),
             bounceSong,
             isBouncing,
             isBounceDialogOpen,
@@ -1142,7 +1263,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         hasUnsavedChanges,
         saveProject,
         saveProjectAs,
+        isSaving,
         openProject,
+        newProject,
+        pendingAction,
         bounceSong,
         isBouncing,
         isBounceDialogOpen,

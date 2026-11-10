@@ -94,3 +94,9 @@ export const isTrackSilenced = (track: Track, tracks: Track[]) =>
 /** Creates a track with no audio that sits at `index` in the track list. */
 export const createEmptyTrack = (id: string, index: number) =>
     createTrack(id, `Track ${index + 1}`, index);
+
+/** A new project's song: one empty track, then the master. */
+export const createNewSongTracks = (): Track[] => [
+    createEmptyTrack(createId("track"), 0),
+    ...INITIAL_TRACKS,
+];
