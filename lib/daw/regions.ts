@@ -8,6 +8,37 @@ export const REGION_FADE_SECONDS = 0.005;
 const MIN_REGION_DURATION = 0.25;
 
 /**
+ * Cuts a region in two at `time`, each half keeping its audio where it was.
+ * Returns null when a half would be shorter than a trim allows.
+ */
+export const splitRegion = (
+    region: Region,
+    time: number,
+    rightId: string
+): [Region, Region] | null => {
+    const leftDuration = time - region.startTime;
+    const rightDuration = region.duration - leftDuration;
+
+    if (
+        leftDuration < MIN_REGION_DURATION - EPSILON ||
+        rightDuration < MIN_REGION_DURATION - EPSILON
+    ) {
+        return null;
+    }
+
+    return [
+        { ...region, duration: leftDuration },
+        {
+            ...region,
+            id: rightId,
+            startTime: time,
+            audioOffset: region.audioOffset + leftDuration,
+            duration: rightDuration,
+        },
+    ];
+};
+
+/**
  * Moves a region's start edge, keeping its audio in place. It stops at the
  * audio's true start, the previous region, the timeline start, and just before
  * the region's end.

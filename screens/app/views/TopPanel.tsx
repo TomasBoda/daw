@@ -315,6 +315,61 @@ const FileMenu = () => {
 };
 
 /** Duplicates the panel toggles, as a Logic-style View menu. */
+/** Region and track editing, with the same shortcuts as the keyboard. */
+const EditMenu = () => {
+    const {
+        selectedTrackId,
+        selectedRegionId,
+        hasCopiedRegion,
+        copySelectedRegion,
+        pasteAtPlayhead,
+        deleteSelection,
+        splitSelectedRegion,
+    } = useDaw();
+
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
+                Edit
+            </DropdownMenuTrigger>
+
+            <DropdownMenuContent className="w-56">
+                <DropdownMenuItem
+                    disabled={!selectedRegionId}
+                    onClick={copySelectedRegion}
+                >
+                    Copy
+                    <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    disabled={!hasCopiedRegion || !selectedTrackId}
+                    onClick={pasteAtPlayhead}
+                >
+                    Paste
+                    <DropdownMenuShortcut>⌘V</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    disabled={!selectedTrackId}
+                    onClick={deleteSelection}
+                >
+                    Delete
+                    <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+                </DropdownMenuItem>
+
+                <DropdownMenuSeparator />
+
+                <DropdownMenuItem
+                    disabled={!selectedRegionId}
+                    onClick={splitSelectedRegion}
+                >
+                    Split at Playhead
+                    <DropdownMenuShortcut>⌘X</DropdownMenuShortcut>
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+};
+
 const ViewMenu = () => {
     const { isMixerOpen, toggleMixer, isEffectsPanelOpen, toggleEffectsPanel } =
         useDaw();
@@ -409,6 +464,7 @@ export const TopPanel = () => {
                 {/* <BrandMark className="size-7" /> */}
                 <Tray>
                     <FileMenu />
+                    <EditMenu />
                     <ViewMenu />
                 </Tray>
                 <PanelToggles />

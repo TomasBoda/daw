@@ -23,7 +23,7 @@ import {
     type BounceSettings,
     type RenderSpan,
 } from "@/lib/daw/bounce";
-import { findFreeStart, isRangeFree } from "@/lib/daw/regions";
+import { findFreeStart, isRangeFree, splitRegion } from "@/lib/daw/regions";
 import {
     clampBpm,
     clampPan,
@@ -113,6 +113,12 @@ type DawContextType = {
     duplicateTrack: (trackId: string) => void;
     /** Deletes a track, asking first if it has regions. */
     requestTrackRemoval: (trackId: string) => void;
+    /** The Edit menu and its shortcuts. Each returns whether it applied. */
+    copySelectedRegion: () => boolean;
+    pasteAtPlayhead: () => boolean;
+    deleteSelection: () => boolean;
+    splitSelectedRegion: () => void;
+    hasCopiedRegion: boolean;
     importAudio: (trackId: string, file: File) => Promise<void>;
     moveRegion: (
         regionId: string,
@@ -199,7 +205,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>(null);
     const isMixerOpen = bottomPanel === "mixer";
     const isEffectsPanelOpen = bottomPanel === "effects";
-    const copiedRegion = useRef<Region | null>(null);
+    const [copiedRegion, setCopiedRegion] = useState<Region | null>(null);
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
     const [savedSong, setSavedSong] = useState<Song | null>(null);
@@ -348,6 +354,115 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [tracks, removeTrack]
     );
 
+    /** Copies the selected region. Returns whether there was one to copy. */
+    const copySelectedRegion = useCallback(() => {
+        const region = tracks
+            .flatMap(({ regions }) => regions)
+            .find(({ id }) => id === selection.regionId);
+
+        if (region) {
+            setCopiedRegion(region);
+        }
+
+        return region !== undefined;
+    }, [tracks, selection]);
+
+    /**
+     * Pastes the copied region into the selected track at the playhead.
+     * Returns whether there was something to paste and somewhere to put it.
+     */
+    const pasteAtPlayhead = useCallback(() => {
+        const track = tracks.find(({ id }) => id === selection.trackId);
+
+        if (!copiedRegion || !track) {
+            return false;
+        }
+
+        if (track.isMaster) {
+            setNotice("Regions can't be placed on the master track");
+
+            return true;
+        }
+
+        const startTime = engine.getPosition();
+
+        if (!isRangeFree(track.regions, startTime, copiedRegion.duration)) {
+            setNotice("Can't paste here: it would overlap another region");
+
+            return true;
+        }
+
+        copyRegion(copiedRegion, track.id, startTime);
+        setNotice(null);
+
+        return true;
+    }, [engine, tracks, selection, copiedRegion, copyRegion]);
+
+    /**
+     * Deletes the selected region, or else the selected track. Returns whether
+     * anything was selected.
+     */
+    const deleteSelection = useCallback(() => {
+        const { trackId, regionId } = selection;
+        const track = tracks.find(({ id }) => id === trackId);
+
+        if (!track) {
+            return false;
+        }
+
+        if (regionId) {
+            updateTrack(track.id, ({ regions }) => ({
+                regions: regions.filter(({ id }) => id !== regionId),
+            }));
+            setSelection({ trackId: track.id, regionId: null });
+        } else {
+            requestTrackRemoval(track.id);
+        }
+
+        return true;
+    }, [tracks, selection, updateTrack, requestTrackRemoval]);
+
+    /** Logic's Split at Playhead, which leaves the right half selected. */
+    const splitSelectedRegion = useCallback(() => {
+        const track = tracks.find(({ id }) => id === selection.trackId);
+        const region = track?.regions.find(
+            ({ id }) => id === selection.regionId
+        );
+
+        if (!track || !region) {
+            setNotice("Select a region to split it");
+
+            return;
+        }
+
+        const time = engine.getPosition();
+
+        if (
+            time <= region.startTime ||
+            time >= region.startTime + region.duration
+        ) {
+            setNotice("Move the playhead over the region to split it");
+
+            return;
+        }
+
+        const halves = splitRegion(region, time, createId("region"));
+
+        if (!halves) {
+            setNotice("Too close to the region's edge to split");
+
+            return;
+        }
+
+        updateTrack(track.id, ({ regions }) => ({
+            regions: regions.flatMap((candidate) =>
+                candidate.id === region.id ? halves : [candidate]
+            ),
+        }));
+        setSelection({ trackId: track.id, regionId: halves[1].id });
+        setNotice(null);
+    }, [engine, tracks, selection, updateTrack]);
+
     const saveTo = useCallback(
         async (handle: FileSystemFileHandle | null) => {
             if (isProjectTaskRunning.current || status !== "ready") {
@@ -495,7 +610,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setSelection({ trackId: null, regionId: null });
             setOpenEffectIds([]);
             // Its audio belongs to the project that was just closed.
-            copiedRegion.current = null;
+            setCopiedRegion(null);
             setStatus("ready");
 
             if (project.skippedEffects.length > 0) {
@@ -594,66 +709,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     }, [notice]);
 
     useEffect(() => {
-        const copySelectedRegion = (event: KeyboardEvent) => {
-            const region = tracks
-                .flatMap(({ regions }) => regions)
-                .find(({ id }) => id === selection.regionId);
-
-            if (region) {
-                event.preventDefault();
-                copiedRegion.current = region;
-            }
-        };
-
-        const pasteAtPlayhead = (event: KeyboardEvent) => {
-            const copied = copiedRegion.current;
-            const track = tracks.find(({ id }) => id === selection.trackId);
-
-            if (!copied || !track) {
-                return;
-            }
-
-            event.preventDefault();
-
-            if (track.isMaster) {
-                setNotice("Regions can't be placed on the master track");
-
-                return;
-            }
-
-            const startTime = engine.getPosition();
-
-            if (!isRangeFree(track.regions, startTime, copied.duration)) {
-                setNotice("Can't paste here: it would overlap another region");
-
-                return;
-            }
-
-            copyRegion(copied, track.id, startTime);
-            setNotice(null);
-        };
-
-        /** Deletes the selected region, or else the selected track. */
-        const deleteSelection = (event: KeyboardEvent) => {
-            const { trackId, regionId } = selection;
-            const track = tracks.find(({ id }) => id === trackId);
-
-            if (!track) {
-                return;
-            }
-
-            event.preventDefault();
-
-            if (regionId) {
-                updateTrack(track.id, ({ regions }) => ({
-                    regions: regions.filter(({ id }) => id !== regionId),
-                }));
-                setSelection({ trackId: track.id, regionId: null });
-            } else {
-                requestTrackRemoval(track.id);
-            }
-        };
-
         const togglePlayback = (event: KeyboardEvent) => {
             // Also stops a focused button from being pressed by this key.
             event.preventDefault();
@@ -689,10 +744,20 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             }
 
             if (isCommand) {
+                // Only claimed when they act, so text can still be copied.
                 if (key === "c") {
-                    copySelectedRegion(event);
+                    if (copySelectedRegion()) {
+                        event.preventDefault();
+                    }
+                } else if (key === "x") {
+                    // Cmd+X (or Ctrl+X) splits rather than cuts, as nothing
+                    // here is cut to a clipboard.
+                    event.preventDefault();
+                    splitSelectedRegion();
                 } else if (key === "v") {
-                    pasteAtPlayhead(event);
+                    if (pasteAtPlayhead()) {
+                        event.preventDefault();
+                    }
                 } else if (key === "s") {
                     // Also stops the browser from saving the web page.
                     event.preventDefault();
@@ -713,7 +778,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     }
                 }
             } else if (key === "backspace" || key === "delete") {
-                deleteSelection(event);
+                if (deleteSelection()) {
+                    event.preventDefault();
+                }
             } else if (key === " ") {
                 togglePlayback(event);
             } else if (key === "enter") {
@@ -754,6 +821,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         requestTrackRemoval,
         isBounceDialogOpen,
         pendingRemovalId,
+        copySelectedRegion,
+        pasteAtPlayhead,
+        deleteSelection,
+        splitSelectedRegion,
     ]);
 
     const context = useMemo<DawContextType>(() => {
@@ -810,6 +881,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             reset: engine.reset,
             seek: engine.seek,
             requestTrackRemoval,
+            copySelectedRegion,
+            pasteAtPlayhead,
+            deleteSelection,
+            splitSelectedRegion,
+            hasCopiedRegion: copiedRegion !== null,
             duplicateTrack: (trackId) => {
                 const source = tracks.find(({ id }) => id === trackId);
 
@@ -1088,6 +1164,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         openEffectWindow,
         closeEffectWindow,
         copyRegion,
+        copiedRegion,
+        copySelectedRegion,
+        pasteAtPlayhead,
+        deleteSelection,
+        splitSelectedRegion,
     ]);
 
     return (

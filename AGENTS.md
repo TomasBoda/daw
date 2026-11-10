@@ -26,40 +26,40 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 
 ## Where things are
 
-| Path                                  | Purpose                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------ |
-| `hooks/useDaw.tsx`                    | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
-| `lib/daw/DawEngine.ts`                | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
-| `lib/daw/tracks.ts`                   | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
-| `lib/daw/regions.ts`                  | No-overlap placement and trimming rules                                  |
-| `lib/daw/timeline.ts`                 | Tempo, pixel scale, snapping, timeline length, formatting                |
-| `lib/daw/waveform.ts`                 | Builds the SVG waveform outline from decoded audio                       |
-| `lib/daw/metronome.ts`                | Queues the click on each beat, including across loops                    |
-| `lib/daw/bounce.ts`                   | Renders the whole song offline, mirroring the live signal path           |
-| `lib/daw/audioEncoding.ts`            | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
-| `lib/daw/project.ts`                  | The `.daw` project format: packing, reading and validating               |
-| `lib/daw/projectFiles.ts`             | Pickers for projects and bounces, saving over a file, download fallback  |
-| `lib/daw/effects/effect.ts`           | The effect contract, `defineEffect` and shared helpers                   |
-| `lib/daw/effects/registry.ts`         | `EFFECTS`, the list of effects users can add                             |
-| `lib/daw/effects/*Effect.ts(x)`       | One file per effect                                                      |
-| `screens/app/AppScreen.tsx`           | Page layout                                                              |
-| `screens/app/views/TopPanel.tsx`      | Control bar: brand, File menu, panel toggles, transport and display      |
-| `screens/app/views/RemoveTrackDialog.tsx` | Confirms deleting a track that holds regions                      |
-| `screens/app/views/BounceDialog.tsx`  | The Bounce dialog: range, format, quality, rate, tails and normalising   |
-| `screens/app/views/SegmentedControl.tsx` | Radio-group style segmented choice, used by the Bounce dialog         |
-| `components/BrandMark.tsx`            | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
-| `screens/app/views/SidebarPanel.tsx`  | Track headers                                                            |
-| `screens/app/views/TracksPanel.tsx`   | Loop strip, ruler, playhead, lanes, region drag and trim                 |
-| `screens/app/views/BottomPanel.tsx`   | Mixer strips                                                             |
-| `screens/app/views/EffectSlots.tsx`   | Audio FX slots in the mixer                                              |
-| `screens/app/views/EffectWindows.tsx` | Floating effect editor windows                                           |
-| `screens/app/views/EffectsPanel.tsx`  | The selected track's strip and effects side by side, in place of mixer   |
-| `screens/app/views/EffectView.tsx`    | Title bar and fixed-height body shared by windows and the effects panel  |
-| `screens/app/views/EffectKnob.tsx`    | The knob every effect parameter uses                                     |
-| `screens/app/views/LevelMeter.tsx`    | Peak meter used in the sidebar and mixer                                 |
-| `screens/app/views/useReorderDrag.ts` | Drag to reorder a list: tracks and effects in the effects panel          |
-| `screens/app/views/useTrackDrag.ts`   | Track reordering on top of it, shared by the sidebar and the mixer       |
-| `screens/app/views/TrackControls.tsx` | Shared track menu, name, mute, solo, pan and volume controls             |
+| Path                                      | Purpose                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| `hooks/useDaw.tsx`                        | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
+| `lib/daw/DawEngine.ts`                    | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
+| `lib/daw/tracks.ts`                       | `Track`, `Region`, `EffectInstance` types and the baked-in tracks        |
+| `lib/daw/regions.ts`                      | No-overlap placement and trimming rules                                  |
+| `lib/daw/timeline.ts`                     | Tempo, pixel scale, snapping, timeline length, formatting                |
+| `lib/daw/waveform.ts`                     | Builds the SVG waveform outline from decoded audio                       |
+| `lib/daw/metronome.ts`                    | Queues the click on each beat, including across loops                    |
+| `lib/daw/bounce.ts`                       | Renders the whole song offline, mirroring the live signal path           |
+| `lib/daw/audioEncoding.ts`                | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
+| `lib/daw/project.ts`                      | The `.daw` project format: packing, reading and validating               |
+| `lib/daw/projectFiles.ts`                 | Pickers for projects and bounces, saving over a file, download fallback  |
+| `lib/daw/effects/effect.ts`               | The effect contract, `defineEffect` and shared helpers                   |
+| `lib/daw/effects/registry.ts`             | `EFFECTS`, the list of effects users can add                             |
+| `lib/daw/effects/*Effect.ts(x)`           | One file per effect                                                      |
+| `screens/app/AppScreen.tsx`               | Page layout                                                              |
+| `screens/app/views/TopPanel.tsx`          | Control bar: File, Edit and View menus, toggles, transport and display   |
+| `screens/app/views/RemoveTrackDialog.tsx` | Confirms deleting a track that holds regions                             |
+| `screens/app/views/BounceDialog.tsx`      | The Bounce dialog: range, format, quality, rate, tails and normalising   |
+| `screens/app/views/SegmentedControl.tsx`  | Radio-group style segmented choice, used by the Bounce dialog            |
+| `components/BrandMark.tsx`                | The Nocturne mark. `app/icon.svg` is the same mark as the favicon        |
+| `screens/app/views/SidebarPanel.tsx`      | Track headers                                                            |
+| `screens/app/views/TracksPanel.tsx`       | Loop strip, ruler, playhead, lanes, region drag and trim                 |
+| `screens/app/views/BottomPanel.tsx`       | Mixer strips                                                             |
+| `screens/app/views/EffectSlots.tsx`       | Audio FX slots in the mixer                                              |
+| `screens/app/views/EffectWindows.tsx`     | Floating effect editor windows                                           |
+| `screens/app/views/EffectsPanel.tsx`      | The selected track's strip and effects side by side, in place of mixer   |
+| `screens/app/views/EffectView.tsx`        | Title bar and fixed-height body shared by windows and the effects panel  |
+| `screens/app/views/EffectKnob.tsx`        | The knob every effect parameter uses                                     |
+| `screens/app/views/LevelMeter.tsx`        | Peak meter used in the sidebar and mixer                                 |
+| `screens/app/views/useReorderDrag.ts`     | Drag to reorder a list: tracks and effects in the effects panel          |
+| `screens/app/views/useTrackDrag.ts`       | Track reordering on top of it, shared by the sidebar and the mixer       |
+| `screens/app/views/TrackControls.tsx`     | Shared track menu, name, mute, solo, pan and volume controls             |
 
 ## Architecture
 
@@ -140,10 +140,11 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Space** toggles play and pause. **Enter** goes to the start and keeps the current play state.
 - **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
-- **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead.
+- **Region gestures:** drag moves (across tracks too), Alt-drag copies, edges trim (never past the audio's true bounds, minimum 0.25 s), Backspace or Delete removes. Cmd+C and Cmd+V paste into the selected track at the playhead. Cmd+X splits the selected region at the playhead into two pieces that play exactly as before, and selects the right one. Both pieces must be at least 0.25 s, and a notice explains a refused split.
 - **Track names:** double-click a name in the sidebar or a channel strip to edit it in place (a single click only selects the track), styled like the text. Enter or clicking away saves, Escape cancels, and an empty name keeps the old one. The master can't be renamed.
 - **Deleting tracks:** with a track selected and no region, Backspace or Delete removes it, its regions and its effects. A track with regions asks first in a dialog styled like Bounce, where Delete has focus, so Enter confirms and Escape cancels. An empty track goes at once. The track below then takes the selection, or the one above. The master can't be deleted.
 - **Track menu:** the ⋯ button on each track header (not the master) offers Import Audio File…, Duplicate Track and Delete Track. Duplicate adds "<name> copy" right below, selected, with the same colour, fader, pan, mute, solo and independent copies of its effects, but no regions. Delete Track works exactly like Backspace, through `requestTrackRemoval`.
+- **Menus:** File, Edit and View sit together in one tray. Edit offers Copy, Paste, Delete and Split at Playhead through the same actions as their shortcuts (`copySelectedRegion`, `pasteAtPlayhead`, `deleteSelection`, `splitSelectedRegion`), greyed out when they can't apply. View toggles the mixer and effects panel and closes on choice.
 - **Track keys:** with a track selected, M toggles mute and S toggles solo, as in Logic. The master has no solo.
 - **Reordering tracks:** drag a track header in the sidebar up or down, or a channel strip in the mixer sideways, by its name or empty space (controls keep their own gestures). A violet line shows where it lands, near the ends the list scrolls, and Escape cancels. The lanes, mixer and sidebar follow one order, and the master stays last.
 - **Reordering effects:** in the effects panel, drag an effect by its title bar (the bypass and remove buttons keep their clicks) to change its place in the chain, with the same violet line, edge scrolling and Escape as tracks. The mixer's slots show the same order, and a drop in place changes nothing.
