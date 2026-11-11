@@ -18,21 +18,36 @@ import {
     getInstrumentDefinition,
 } from "@/lib/daw/instruments/registry";
 import {
-    createProjectArchive,
+    getUsedAudioIds,
     ProjectFileError,
     readProjectArchive,
+    writeProjectArchive,
     type Song,
 } from "@/lib/daw/project";
-import { recallProject, rememberProject } from "@/lib/daw/projectMemory";
+import {
+    createProjectFolder,
+    ProjectFolder,
+    readProjectFolder,
+    type SaveProgress,
+} from "@/lib/daw/projectFolder";
+import {
+    recallProject,
+    rememberProject,
+    type RememberedProject,
+} from "@/lib/daw/projectMemory";
 import { isTextEntry, withTimeout } from "@/lib/utils";
 import {
     canAccessFile,
+    canSaveProjectFolders,
+    downloadArchiveFile,
     getHandleProjectName,
     getPickedProjectName,
     pickProjectFile,
+    pickProjectFolder,
+    pickProjectLocation,
     requestFileAccess,
+    writeArchiveFile,
     writeAudioFile,
-    writeProjectFile,
     type PickedProjectFile,
 } from "@/lib/daw/projectFiles";
 import { encodeMp3, encodeWav } from "@/lib/daw/audioEncoding";
@@ -98,6 +113,12 @@ import {
 
 export type DawStatus = "loading" | "ready" | "error";
 
+export interface OpeningProject {
+    name: string;
+    loaded: number;
+    total: number;
+}
+
 type DawContextType = {
     tracks: Track[];
     timelineBars: number;
@@ -133,12 +154,35 @@ type DawContextType = {
     notice: string | null;
     projectName: string;
     hasUnsavedChanges: boolean;
-    /** Saves over the current file, or asks where if it has never been saved. */
+    /**
+     * Saves into the project's folder, or asks for a name and a place for one
+     * if it has never been saved. Without folder access, downloads an archive.
+     */
     saveProject: () => void;
     saveProjectAs: () => void;
-    /** True while a save writes, after any file picker has closed. */
+    /**
+     * True while a save that takes more than a moment writes, after any
+     * picker has closed.
+     */
     isSaving: boolean;
+    /** How much audio a save has copied into the folder, when it copies any. */
+    saveProgress: SaveProgress | null;
+    /**
+     * The project being opened and how much of its audio has loaded, once
+     * opening takes more than a moment.
+     */
+    openingProject: OpeningProject | null;
+    /** The name the Save As dialog suggests while it is open. */
+    saveAsName: string | null;
+    /** Goes on to pick where the project folder of this name goes. */
+    confirmSaveAs: (name: string) => void;
+    cancelSaveAs: () => void;
+    /** Opens a project folder, or an archive without folder access. */
     openProject: () => void;
+    /** Opens a single-file `.daw` archive. */
+    openArchive: () => void;
+    /** Saves the whole project as a single-file `.daw` archive, to share. */
+    exportArchive: () => void;
     /** Starts an empty project, asking first if there are unsaved changes. */
     newProject: () => void;
     /**
@@ -413,6 +457,31 @@ const NOTICE_DURATION = 4000;
  * whether it may still open its file. Both normally answer at once.
  */
 const STARTUP_CHECK_TIMEOUT = 3000;
+/** A save or open quicker than this never shows its progress dialog. */
+const PROGRESS_DIALOG_DELAY = 300;
+
+/** A remembered project the app can open again: a folder or an archive. */
+type ReopenableProject = Exclude<RememberedProject, { kind: "new" }>;
+
+/** A project picked to open. Only a folder can be saved into. */
+type ProjectSource =
+    | { kind: "folder"; handle: FileSystemDirectoryHandle }
+    | { kind: "archive"; picked: PickedProjectFile };
+
+const getSourceName = (source: ProjectSource) =>
+    source.kind === "folder"
+        ? source.handle.name
+        : getPickedProjectName(source.picked);
+
+const getRememberedSource = (source: ProjectSource): RememberedProject => {
+    if (source.kind === "folder") {
+        return { kind: "folder", handle: source.handle };
+    }
+
+    const { handle } = source.picked;
+
+    return handle ? { kind: "file", handle } : { kind: "new" };
+};
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
@@ -508,13 +577,25 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
     const [savedSong, setSavedSong] = useState<Song | null>(null);
-    const projectHandle = useRef<FileSystemFileHandle | null>(null);
+    /** Where the project is saved, which only browsers with file access have. */
+    const [projectFolder, setProjectFolder] = useState<ProjectFolder | null>(
+        null
+    );
     /** Browsers refuse a second file picker while one is open. */
     const isProjectTaskRunning = useRef(false);
     const [isBouncing, setIsBouncing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [saveProgress, setSaveProgress] = useState<SaveProgress | null>(null);
+    const [saveAsName, setSaveAsName] = useState<string | null>(null);
+    const [openingProject, setOpeningProject] = useState<OpeningProject | null>(
+        null
+    );
+    /** Counts loads, so one that was aborted can't hide a newer one's dialog. */
+    const latestLoad = useRef(0);
+    /** Resolves the open Save As dialog's question with a name, or null. */
+    const answerSaveAs = useRef<((name: string | null) => void) | null>(null);
     const [projectToReopen, setProjectToReopen] =
-        useState<FileSystemFileHandle | null>(null);
+        useState<ReopenableProject | null>(null);
     const [isBounceDialogOpen, setBounceDialogOpen] = useState(false);
     const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(
         null
@@ -527,6 +608,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         tracks.find(({ id }) => id === pendingRemovalId) ?? null;
     const timelineBars = getTimelineBars(tracks, bpm, loop);
     const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
+
+    /**
+     * The song as it is now, for a save that has finished writing to check
+     * which audio is still in use.
+     */
+    const latestSong = useRef({ tracks, clipboard });
+
+    useEffect(() => {
+        latestSong.current = { tracks, clipboard };
+    }, [tracks, clipboard]);
+
+    // Copies audio into the project folder as soon as the song uses it, as
+    // Logic does, so a save only has to write project.json.
+    useEffect(() => {
+        if (!projectFolder) {
+            return;
+        }
+
+        for (const audioId of getUsedAudioIds(tracks)) {
+            const file = engine.getAudioFile(audioId);
+
+            projectFolder.prepareAudio(audioId, file)?.then((copy) => {
+                if (copy) {
+                    engine.setAudioFile(audioId, copy);
+                }
+            });
+        }
+    }, [engine, tracks, projectFolder]);
 
     const hasUnsavedChanges =
         savedSong !== null &&
@@ -727,7 +836,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             loadFile: () => Promise<File>,
             failureNotice: string
         ) => {
-            const audioId = createId("audio");
             const regionId = createId("region");
             const position = engine.getPosition();
 
@@ -736,7 +844,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             try {
                 const file = await loadFile();
-                const duration = await engine.importAudio(audioId, file);
+                const { audioId, duration } = await engine.importAudio(file);
 
                 updateTrack(trackId, ({ regions }) => ({
                     isImporting: false,
@@ -1278,9 +1386,28 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         );
     }, [engine, tracks, selection, bpm]);
 
-    /** Resolves with whether the project was saved, not cancelled or failed. */
+    /** Asks the Save As dialog's question: resolves with a name, or null. */
+    const askSaveAsName = useCallback(
+        () =>
+            new Promise<string | null>((resolve) => {
+                answerSaveAs.current = resolve;
+                setSaveAsName(projectName);
+            }),
+        [projectName]
+    );
+
+    const answerSaveAsName = useCallback((name: string | null) => {
+        setSaveAsName(null);
+        answerSaveAs.current?.(name);
+        answerSaveAs.current = null;
+    }, []);
+
+    /**
+     * Resolves with whether the project was saved, not cancelled or failed.
+     * `asNew` asks for a new folder even when the project has one.
+     */
     const saveTo = useCallback(
-        async (handle: FileSystemFileHandle | null) => {
+        async (asNew: boolean) => {
             if (isProjectTaskRunning.current || status !== "ready") {
                 return false;
             }
@@ -1288,33 +1415,88 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             isProjectTaskRunning.current = true;
 
             const song = { tracks, loop, bpm };
+            let savingTimer: ReturnType<typeof setTimeout> | undefined;
+            // Only once a place is chosen, so it never covers the picker, and
+            // only if the save takes a moment, so a quick one doesn't flash.
+            const startSaving = () => {
+                savingTimer = setTimeout(
+                    () => setIsSaving(true),
+                    PROGRESS_DIALOG_DELAY
+                );
+            };
 
             try {
-                const saved = await writeProjectFile(
-                    () => {
-                        // Only once a file is chosen, so it never covers the
-                        // browser's save picker.
-                        setIsSaving(true);
+                if (!canSaveProjectFolders()) {
+                    startSaving();
+                    await downloadArchiveFile(
+                        (write) =>
+                            writeProjectArchive(
+                                song,
+                                engine.getAudioFile,
+                                write
+                            ),
+                        projectName
+                    );
+                    setSavedSong(song);
+                    setNotice(null);
+                    rememberProject({ kind: "new" });
 
-                        return createProjectArchive(song, engine.getAudioFile);
-                    },
-                    projectName,
-                    handle
-                );
-
-                if (!saved) {
-                    return false;
+                    return true;
                 }
 
-                projectHandle.current = saved.handle;
-                setProjectName(saved.name);
+                let folder = asNew ? null : projectFolder;
+
+                if (!folder) {
+                    const name = await askSaveAsName();
+
+                    if (name === null) {
+                        return false;
+                    }
+
+                    // Straight from the dialog's click, which the picker needs.
+                    const location = await pickProjectLocation();
+
+                    if (!location) {
+                        return false;
+                    }
+
+                    startSaving();
+                    folder = await createProjectFolder(location, name);
+                } else {
+                    startSaving();
+                }
+
+                await folder.save(
+                    song,
+                    engine.getAudioFile,
+                    (audioId, file) => engine.setAudioFile(audioId, file),
+                    setSaveProgress
+                );
+
+                setProjectFolder(folder);
+                setProjectName(folder.name);
                 setSavedSong(song);
                 setNotice(null);
-                rememberProject(
-                    saved.handle
-                        ? { kind: "file", handle: saved.handle }
-                        : { kind: "new" }
-                );
+                rememberProject({ kind: "folder", handle: folder.handle });
+
+                // Only once the song is safely written. Whatever is in use
+                // by now stays, including edits made during the save.
+                const latest = latestSong.current;
+                const used = getUsedAudioIds(latest.tracks);
+
+                if (
+                    latest.clipboard?.kind === "region" &&
+                    latest.clipboard.region.kind === "audio"
+                ) {
+                    used.add(latest.clipboard.region.audioId);
+                }
+
+                await folder
+                    .removeUnusedAudio(used)
+                    .then((removed) => engine.releaseAudio(removed))
+                    .catch((error: unknown) => {
+                        console.warn("Couldn't remove unused audio", error);
+                    });
 
                 return true;
             } catch (error) {
@@ -1323,18 +1505,59 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
                 return false;
             } finally {
+                clearTimeout(savingTimer);
                 setIsSaving(false);
+                setSaveProgress(null);
                 isProjectTaskRunning.current = false;
             }
         },
-        [engine, tracks, loop, bpm, status, projectName]
+        [
+            engine,
+            tracks,
+            loop,
+            bpm,
+            status,
+            projectName,
+            projectFolder,
+            askSaveAsName,
+        ]
     );
 
-    const saveProject = useCallback(
-        () => saveTo(projectHandle.current),
-        [saveTo]
-    );
-    const saveProjectAs = useCallback(() => saveTo(null), [saveTo]);
+    const saveProject = useCallback(() => saveTo(false), [saveTo]);
+    const saveProjectAs = useCallback(() => saveTo(true), [saveTo]);
+
+    /** Saves a single-file copy to share. The project stays where it is. */
+    const exportArchive = useCallback(async () => {
+        if (isProjectTaskRunning.current || status !== "ready") {
+            return;
+        }
+
+        isProjectTaskRunning.current = true;
+
+        const song = { tracks, loop, bpm };
+        let savingTimer: ReturnType<typeof setTimeout> | undefined;
+
+        try {
+            await writeArchiveFile(
+                (write) =>
+                    writeProjectArchive(song, engine.getAudioFile, write),
+                projectName,
+                () => {
+                    savingTimer = setTimeout(
+                        () => setIsSaving(true),
+                        PROGRESS_DIALOG_DELAY
+                    );
+                }
+            );
+        } catch (error) {
+            console.warn("Failed to export the project", error);
+            setNotice(`Couldn't export "${projectName}"`);
+        } finally {
+            clearTimeout(savingTimer);
+            setIsSaving(false);
+            isProjectTaskRunning.current = false;
+        }
+    }, [engine, tracks, loop, bpm, status, projectName]);
 
     const bounceSong = useCallback(
         async (settings: BounceSettings) => {
@@ -1362,8 +1585,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             try {
                 await writeAudioFile(
                     async () => {
-                        setIsBouncing(true);
-
                         const audio = await engine.bounce(song, {
                             span,
                             sampleRate: settings.sampleRate,
@@ -1383,7 +1604,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             : encodeMp3(audio, settings.mp3Bitrate);
                     },
                     projectName,
-                    settings.format
+                    settings.format,
+                    () => setIsBouncing(true)
                 );
             } catch (error) {
                 console.warn("Failed to bounce the song", error);
@@ -1398,13 +1620,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
     /** Swaps in a whole song, as opening or starting a project does. */
     const replaceSong = useCallback(
-        (song: Song, name: string, handle: FileSystemFileHandle | null) => {
+        (song: Song, name: string, folder: ProjectFolder | null) => {
             setTracks(song.tracks);
             setLoop(song.loop);
             setBpm(song.bpm);
             setSavedSong(song);
             setProjectName(name);
-            projectHandle.current = handle;
+            setProjectFolder(folder);
             // The first track starts selected, so its keys and panels work.
             setSelection(
                 selectOnly(
@@ -1423,36 +1645,75 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
     /** Replaces the whole song with a project, once its audio has decoded. */
     const loadProject = useCallback(
-        async (picked: PickedProjectFile, signal?: AbortSignal) => {
-            const project = await readProjectArchive(picked.file);
+        async (source: ProjectSource, signal?: AbortSignal) => {
+            const isFolder = source.kind === "folder";
+            const opening: OpeningProject = {
+                name: getSourceName(source),
+                loaded: 0,
+                total: 0,
+            };
+            const load = ++latestLoad.current;
+            let isShown = false;
+            const showOpening = () => {
+                if (isShown && load === latestLoad.current) {
+                    setOpeningProject({ ...opening });
+                }
+            };
+            // Only once it takes a moment, so a quick open doesn't flash it.
+            const showTimer = setTimeout(() => {
+                isShown = true;
+                showOpening();
+            }, PROGRESS_DIALOG_DELAY);
 
-            await engine.replaceAudio(
-                project.audioFiles,
-                signal,
-                project.tracks.flatMap(({ regions }) =>
-                    regions.filter((region) => region.kind === "audio")
-                )
-            );
+            try {
+                const project = isFolder
+                    ? await readProjectFolder(source.handle)
+                    : {
+                          ...(await readProjectArchive(source.picked.file)),
+                          folder: null,
+                      };
 
-            replaceSong(
-                {
-                    tracks: project.tracks,
-                    loop: project.loop,
-                    bpm: project.bpm,
-                },
-                getPickedProjectName(picked),
-                picked.handle
-            );
-            setStatus("ready");
+                opening.total = project.audioFiles.size;
+                showOpening();
 
-            if (project.skippedInstruments.length > 0) {
-                setNotice(
-                    `Unknown instruments were replaced: ${project.skippedInstruments.join(", ")}`
+                await engine.replaceAudio(project.audioFiles, {
+                    signal,
+                    stretched: project.tracks.flatMap(({ regions }) =>
+                        regions.filter((region) => region.kind === "audio")
+                    ),
+                    isOwned: isFolder,
+                    onProgress: (loaded) => {
+                        opening.loaded = loaded;
+                        showOpening();
+                    },
+                });
+
+                replaceSong(
+                    {
+                        tracks: project.tracks,
+                        loop: project.loop,
+                        bpm: project.bpm,
+                    },
+                    getSourceName(source),
+                    project.folder
                 );
-            } else if (project.skippedEffects.length > 0) {
-                setNotice(
-                    `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
-                );
+                setStatus("ready");
+
+                if (project.skippedInstruments.length > 0) {
+                    setNotice(
+                        `Unknown instruments were replaced: ${project.skippedInstruments.join(", ")}`
+                    );
+                } else if (project.skippedEffects.length > 0) {
+                    setNotice(
+                        `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
+                    );
+                }
+            } finally {
+                clearTimeout(showTimer);
+
+                if (load === latestLoad.current) {
+                    setOpeningProject(null);
+                }
             }
         },
         [engine, replaceSong]
@@ -1471,7 +1732,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     );
 
     const openPickedProject = useCallback(
-        async (picked: PickedProjectFile) => {
+        async (source: ProjectSource) => {
             if (isProjectTaskRunning.current) {
                 return;
             }
@@ -1481,12 +1742,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setNotice(null);
 
             try {
-                await loadProject(picked);
-                rememberProject(
-                    picked.handle
-                        ? { kind: "file", handle: picked.handle }
-                        : { kind: "new" }
-                );
+                await loadProject(source);
+                rememberProject(getRememberedSource(source));
             } catch (error) {
                 console.warn("Failed to open project", error);
                 setNotice(
@@ -1503,40 +1760,66 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [loadProject]
     );
 
-    const openProject = useCallback(async () => {
-        if (isProjectTaskRunning.current || status !== "ready") {
-            return;
+    /** Asks for a project, then opens it once unsaved changes are dealt with. */
+    const pickAndOpen = useCallback(
+        async (pick: () => Promise<ProjectSource | null>) => {
+            if (isProjectTaskRunning.current || status !== "ready") {
+                return;
+            }
+
+            isProjectTaskRunning.current = true;
+
+            let source: ProjectSource | null = null;
+
+            try {
+                source = await pick();
+            } catch (error) {
+                console.warn("Failed to pick a project", error);
+                setNotice("Couldn't open that project");
+            } finally {
+                isProjectTaskRunning.current = false;
+            }
+
+            if (source) {
+                const chosen = source;
+
+                // Asked after picking, since the picker has to open straight
+                // from the user's click.
+                proceedPastUnsavedChanges(
+                    `open "${getSourceName(chosen)}"`,
+                    () => openPickedProject(chosen)
+                );
+            }
+        },
+        [status, proceedPastUnsavedChanges, openPickedProject]
+    );
+
+    const openArchive = useCallback(
+        () =>
+            pickAndOpen(async () => {
+                const picked = await pickProjectFile();
+
+                return picked && { kind: "archive", picked };
+            }),
+        [pickAndOpen]
+    );
+
+    const openProject = useCallback(() => {
+        if (!canSaveProjectFolders()) {
+            return openArchive();
         }
 
-        isProjectTaskRunning.current = true;
+        return pickAndOpen(async () => {
+            const handle = await pickProjectFolder();
 
-        let picked: PickedProjectFile | null = null;
-
-        try {
-            picked = await pickProjectFile();
-        } catch (error) {
-            console.warn("Failed to pick a project", error);
-            setNotice("Couldn't open that project");
-        } finally {
-            isProjectTaskRunning.current = false;
-        }
-
-        if (picked) {
-            const chosen = picked;
-
-            // Asked after picking, since the file picker has to open straight
-            // from the user's click.
-            proceedPastUnsavedChanges(
-                `open "${getPickedProjectName(chosen)}"`,
-                () => openPickedProject(chosen)
-            );
-        }
-    }, [status, proceedPastUnsavedChanges, openPickedProject]);
+            return handle && { kind: "folder", handle };
+        });
+    }, [pickAndOpen, openArchive]);
 
     /** Swaps in a new, empty project: one track, then the master. */
     const replaceWithNewSong = useCallback(
         async (signal?: AbortSignal) => {
-            await engine.replaceAudio(new Map(), signal);
+            await engine.replaceAudio(new Map(), { signal });
             replaceSong(
                 { tracks: createNewSongTracks(), loop: null, bpm: DEFAULT_BPM },
                 DEFAULT_PROJECT_NAME,
@@ -1567,12 +1850,23 @@ export const DawProvider = ({ children }: DawProviderProps) => {
      * Opens the project that was open before a reload. A file that was moved,
      * deleted or can no longer be read leaves a new, empty project instead.
      */
-    const openRememberedFile = useCallback(
-        async (handle: FileSystemFileHandle, signal?: AbortSignal) => {
-            try {
-                const file = await handle.getFile();
+    const openRememberedProject = useCallback(
+        async (remembered: ReopenableProject, signal?: AbortSignal) => {
+            const { handle } = remembered;
 
-                await loadProject({ file, handle }, signal);
+            try {
+                await loadProject(
+                    remembered.kind === "folder"
+                        ? { kind: "folder", handle: remembered.handle }
+                        : {
+                              kind: "archive",
+                              picked: {
+                                  file: await remembered.handle.getFile(),
+                                  handle: remembered.handle,
+                              },
+                          },
+                    signal
+                );
             } catch (error) {
                 if (signal?.aborted) {
                     return;
@@ -1617,7 +1911,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             signal.throwIfAborted();
 
-            if (remembered?.kind !== "file") {
+            if (!remembered || remembered.kind === "new") {
                 await replaceWithNewSong(signal);
 
                 return;
@@ -1638,10 +1932,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             signal.throwIfAborted();
 
             if (canOpen) {
-                await openRememberedFile(remembered.handle, signal);
+                await openRememberedProject(remembered, signal);
             } else {
-                // Asking for the file again needs a click.
-                setProjectToReopen(remembered.handle);
+                // Asking for the folder or file again needs a click.
+                setProjectToReopen(remembered);
             }
         };
 
@@ -1665,7 +1959,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             controller.abort();
             engine.unload();
         };
-    }, [engine, loadProject, replaceWithNewSong, openRememberedFile]);
+    }, [engine, loadProject, replaceWithNewSong, openRememberedProject]);
 
     useEffect(() => {
         engine.syncTracks(tracks, timelineSeconds);
@@ -1719,6 +2013,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             // A dialog handles its own keys, such as Enter and Escape.
             const isDialogOpen =
                 isSaving ||
+                openingProject !== null ||
+                saveAsName !== null ||
                 projectToReopen !== null ||
                 isBounceDialogOpen ||
                 pendingRemovalId !== null ||
@@ -1820,6 +2116,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         copyRegion,
         saveProject,
         saveProjectAs,
+        saveAsName,
+        openingProject,
         openProject,
         requestTrackRemoval,
         isBounceDialogOpen,
@@ -2005,27 +2303,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             saveProject,
             saveProjectAs,
             isSaving,
+            saveProgress,
+            openingProject,
+            saveAsName,
+            confirmSaveAs: answerSaveAsName,
+            cancelSaveAs: () => answerSaveAsName(null),
             openProject,
+            openArchive,
+            exportArchive,
             newProject,
             projectToReopen: projectToReopen
-                ? getHandleProjectName(projectToReopen)
+                ? getHandleProjectName(projectToReopen.handle)
                 : null,
             reopenProject: async () => {
-                const handle = projectToReopen;
+                const remembered = projectToReopen;
 
                 setProjectToReopen(null);
 
-                if (!handle) {
+                if (!remembered) {
                     return;
                 }
 
                 // Straight from the click, which the browser's prompt needs.
-                const isGranted = await requestFileAccess(handle).catch(
-                    () => false
-                );
+                const isGranted = await requestFileAccess(
+                    remembered.handle
+                ).catch(() => false);
 
                 if (isGranted) {
-                    await openRememberedFile(handle);
+                    await openRememberedProject(remembered);
                 } else {
                     await replaceWithNewSong();
                 }
@@ -2189,7 +2494,6 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 const imports = files.map((file) => ({
                     file,
                     trackId: createId("track"),
-                    audioId: createId("audio"),
                     regionId: createId("region"),
                 }));
 
@@ -2210,39 +2514,35 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 setSelection(selectOnly(imports[0].trackId, null));
 
                 const isImported = await Promise.all(
-                    imports.map(
-                        async ({ file, trackId, audioId, regionId }) => {
-                            try {
-                                const duration = await engine.importAudio(
-                                    audioId,
-                                    file
-                                );
+                    imports.map(async ({ file, trackId, regionId }) => {
+                        try {
+                            const { audioId, duration } =
+                                await engine.importAudio(file);
 
-                                updateTrack(trackId, () => ({
-                                    isImporting: false,
-                                    regions: [
-                                        {
-                                            kind: "audio",
-                                            id: regionId,
-                                            audioId,
-                                            name: getAudioName(file),
-                                            startTime: position,
-                                            offset: 0,
-                                            duration,
-                                            audioDuration: duration,
-                                            stretch: 1,
-                                        },
-                                    ],
-                                }));
+                            updateTrack(trackId, () => ({
+                                isImporting: false,
+                                regions: [
+                                    {
+                                        kind: "audio",
+                                        id: regionId,
+                                        audioId,
+                                        name: getAudioName(file),
+                                        startTime: position,
+                                        offset: 0,
+                                        duration,
+                                        audioDuration: duration,
+                                        stretch: 1,
+                                    },
+                                ],
+                            }));
 
-                                return true;
-                            } catch (error) {
-                                console.warn("Failed to import audio", error);
+                            return true;
+                        } catch (error) {
+                            console.warn("Failed to import audio", error);
 
-                                return false;
-                            }
+                            return false;
                         }
-                    )
+                    })
                 );
                 const failed = imports.filter((_, index) => !isImported[index]);
 
@@ -2622,10 +2922,16 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         saveProject,
         saveProjectAs,
         isSaving,
+        saveProgress,
+        openingProject,
+        saveAsName,
+        answerSaveAsName,
         openProject,
+        openArchive,
+        exportArchive,
         newProject,
         projectToReopen,
-        openRememberedFile,
+        openRememberedProject,
         replaceWithNewSong,
         pendingAction,
         bounceSong,

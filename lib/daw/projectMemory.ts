@@ -1,10 +1,12 @@
 /**
  * Remembers which project is open, so a reload can open it again. Browsers
- * don't expose file paths, so it keeps the file's handle, which only IndexedDB
- * can store. Storage can be missing or blocked, as in a private window, so
+ * don't expose file paths, so it keeps the folder's or file's handle, which
+ * only IndexedDB can store. Storage can be missing or blocked, as in a private window, so
  * every call fails quietly.
  */
 export type RememberedProject =
+    | { kind: "folder"; handle: FileSystemDirectoryHandle }
+    /** A single-file archive, read only: saving makes it a folder. */
     | { kind: "file"; handle: FileSystemFileHandle }
     /** A project with no file to reopen: a new one, or one downloaded. */
     | { kind: "new" };

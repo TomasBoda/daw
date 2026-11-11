@@ -11,7 +11,7 @@ import { useRef, useState } from "react";
 
 /**
  * Offers to open the last project again after a reload. The browser forgets
- * its permission to the file, and only asks again from a click, so this click
+ * its permission to the project, and only asks again from a click, so this click
  * is what lets it. Reopen has focus, so Enter reopens; Escape starts a new
  * project instead.
  */
@@ -43,7 +43,7 @@ export const ReopenProjectDialog = () => {
                     <DialogTitle>Reopen &ldquo;{shownName}&rdquo;?</DialogTitle>
                     <DialogDescription>
                         It was open when you left. The browser needs your
-                        permission to open its file again.
+                        permission to open it again.
                     </DialogDescription>
                 </DialogHeader>
 

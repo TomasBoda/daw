@@ -48,9 +48,10 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/metronome.ts`                        | Queues the click on each beat, including across loops                    |
 | `lib/daw/bounce.ts`                           | Renders the whole song offline, mirroring the live signal path           |
 | `lib/daw/audioEncoding.ts`                    | Encodes a bounce as 24-bit WAV or 320 kbps MP3                           |
-| `lib/daw/project.ts`                          | The `.daw` project format: packing, reading and validating               |
-| `lib/daw/projectFiles.ts`                     | Pickers for projects and bounces, saving over a file, download fallback  |
-| `lib/daw/projectMemory.ts`                    | Remembers the open project's file handle in IndexedDB across reloads     |
+| `lib/daw/project.ts`                          | `project.json` and the single-file `.daw` archive: writing and reading   |
+| `lib/daw/projectFolder.ts`                    | Project folders: copying audio in once, saving, removing unused audio    |
+| `lib/daw/projectFiles.ts`                     | Pickers for project folders, archives and bounces, download fallback     |
+| `lib/daw/projectMemory.ts`                    | Remembers the open project's folder or file handle in IndexedDB          |
 | `lib/daw/library/library.ts`                  | Library types, `defineLibraryCategory` and `loadLibrarySound`            |
 | `lib/daw/library/registry.ts`                 | `LIBRARY_CATEGORIES`, the categories the library lists                   |
 | `lib/daw/library/categories/*.ts`             | One file per category, its sounds in `public/library/<folder>`           |
@@ -87,7 +88,10 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/BounceDialog/`             | The Bounce dialog: range, format, quality, rate, tails and normalising   |
 | `screens/app/views/RemoveTrackDialog.tsx`     | Confirms deleting a track that holds regions                             |
 | `screens/app/views/UnsavedChangesDialog.tsx`  | Save, Don't Save or Cancel before a new or opened project replaces it    |
-| `screens/app/views/SavingDialog.tsx`          | Covers the app while a save writes; no actions, can't be dismissed       |
+| `screens/app/views/SaveAsDialog.tsx`          | Names a project folder before the folder picker asks where it goes       |
+| `screens/app/views/BusyDialog.tsx`            | The spinner dialog that saving and opening share; can't be dismissed     |
+| `screens/app/views/SavingDialog.tsx`          | Covers the app while a slow save writes; no actions, can't be dismissed  |
+| `screens/app/views/OpeningDialog.tsx`         | Covers the app while a project opens, counting its audio as it loads     |
 | `screens/app/views/ReopenProjectDialog.tsx`   | Asks to reopen the last project when the browser needs a click for it    |
 
 Each file exports one component. Small private parts only it uses, like a menu's items, sit beside it in the same file. A component with parts of its own gets a folder named after it. Constants that more than one file needs go in `lib/constants.ts`; a constant only one file uses stays in that file. Display formatters go in `lib/daw/format.ts`.
@@ -127,7 +131,7 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click and notes, but never moves or reschedules audio. MIDI regions don't follow the tempo yet, so their notes, which are in beats, move inside them. Anything measured in beats or bars has to take `bpm` as an input.
 
-**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region`, `EffectInstance` or `InstrumentInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and reopening the last project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
+**Projects are folders, like Logic's.** A project is a folder named after it, holding `project.json` and an `Audio Files` folder with the original files, which `project.json` refers to by relative path. Saving must never take longer as a song grows, so audio is written once and a save only writes `project.json` (tens of milliseconds): `ProjectFolder` copies each audio file in as soon as the song uses it, streamed and a few at a time, and swaps the engine's in-memory copy for the folder's file (`setAudioFile`) to free memory. A save writes any audio still missing first, then `project.json` (whole, through the browser's temporary file), and only then deletes the files of audio nothing uses any more, not even the clipboard, and releases that audio from the engine (`releaseAudio`). It only deletes files it wrote or `project.json` listed. Imports are de-duplicated by content (`importAudio` hashes each file, comparing it with opened audio only when the sizes match), and copies, splits and pastes share their region's `audioId`, so each piece of audio is one file. The single-file `.daw` archive is the same `project.json` in a zip with an `audio` folder, for sharing (Export Archive…), opening old projects (Open Archive…) and browsers that can't write folders. It is streamed in and out (`writeProjectArchive`, and `readProjectArchive` slices audio straight out of the file) so it never has to fit in memory. A new field on `Track`, `Region`, `EffectInstance` or `InstrumentInstance` must be added to both `createManifest` and `readProjectManifest`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for folders and archives, from File → Open, Open Archive… and reopening the last project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
 
 ### Adding to the library
 
@@ -275,20 +279,20 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Menus in portals:** React bubbles events from a portal, such as an open track menu, through the component that renders it. Track rows and strips ignore those presses for selection and dragging (`isFromPortal`).
 - **Region waveforms** show the audio's real level, scaled by the track fader.
 - **Meters** show peak level after the fader.
-- **Saving:** Cmd+S saves over the current file, or asks where the first time. Shift+Cmd+S always asks, and Cmd+O opens. Browsers without the File System Access API download on every save instead. While a save writes, after any save picker has closed, a Saving… dialog with no buttons covers the app; Escape and clicks outside don't close it, and shortcuts wait.
+- **Saving:** Cmd+S saves into the project's folder. A project without one (new, or opened from an archive) first asks for a name in the Save Project dialog (Enter goes on, Escape cancels), then for a location in the browser's folder picker, and makes a folder of that name there, adding a number if the name is taken unless that folder is empty; a picked folder that is itself empty and has that name is used as it is. Shift+Cmd+S always asks, into a new folder, copying the audio. Cmd+O opens a project folder, File → Open Archive… a `.daw` file, and File → Export Archive… saves a `.daw` copy to share without changing where the project is saved. Browsers without folder access (Firefox, Safari) download a `.daw` archive on every save, and Open takes archives. A save that takes longer than 300 ms (`PROGRESS_DIALOG_DELAY`), after any picker has closed, shows a Saving… dialog with no buttons, counting the audio files it copies; Escape and clicks outside don't close it, and shortcuts wait.
 - **Graphic EQ:** six peaking bands on the same display as the Equalizer, after the Logic Channel EQ. Drag a numbered point sideways for frequency (20 Hz to 20 kHz) and up or down for gain (±24 dB), with Shift for fine control, double-click to reset it, or move it with the arrow keys. Each band's frequency and gain read out under the graph above its Q knob. All six bands are peaks, because Web Audio's shelving filters ignore Q.
 - **Bouncing:** File → Bounce… or Cmd+B opens a dialog: range (whole song or the loop), WAV (16-bit, 24-bit or 32-bit float) or MP3 (128 to 320 kbps), sample rate (44.1, 48 or 96 kHz; MP3 stops at 48), effect tails (up to 20 s, trailing silence trimmed) and normalising to −1 dB. It shows the file name, length and estimated size, and keeps its settings until reload. It renders the mix as heard, faster than real time, without stopping playback, and always asks where to save. Regions are cut at a loop's edges, and peaks over 0 dBFS clip except in 32-bit float.
-- **Startup:** the app reopens the project that was open before the reload. Browsers don't expose file paths, so opening or saving a project stores its file handle in IndexedDB (`projectMemory.ts`), and File → New, a downloaded save or a project without a handle stores "new". On reload:
-    - a remembered file the page may still read (Chrome's "Allow on every visit") opens straight away;
-    - otherwise the Reopen dialog asks first, as the browser only shows its permission prompt from a click. Reopen asks and opens the file; New Project, Escape or a refused prompt starts empty;
-    - a file that was moved, deleted or can't be read starts a new, empty project, with a notice naming the file;
+- **Startup:** the app reopens the project that was open before the reload. Browsers don't expose file paths, so opening or saving a project stores its folder's handle, or an opened archive's file handle, in IndexedDB (`projectMemory.ts`), and File → New, a downloaded save or a project without a handle stores "new". On reload:
+    - a remembered folder or file the page may still read (Chrome's "Allow on every visit") opens straight away;
+    - otherwise the Reopen dialog asks first, as the browser only shows its permission prompt from a click. Reopen asks and opens it; New Project, Escape or a refused prompt starts empty;
+    - a folder or file that was moved, deleted or can't be read starts a new, empty project, with a notice naming it;
     - "new", or nothing remembered (the first visit, or a browser without file handles, such as Firefox or Safari), starts a new, empty project;
     - anything else that stops the last project loading also starts a new one. The app ships no demo project.
     - neither check before loading may hang the app: if recalling the last project takes over 3 s (`STARTUP_CHECK_TIMEOUT`) it starts a new one, and if checking access to its file does, the Reopen dialog asks.
-- **While starting** the song is just the master. Only if even a new project can't start does the status show an error. Unsaved changes are still lost on reload; only the file is reopened.
-- **Unsaved changes:** File → New and Open ask first in a dialog styled like the others: Save (focused, so Enter saves), Cancel (Escape) and Don't Save on the left, as on macOS. Save carries on once the file is written; cancelling its picker keeps the question open. Open asks after picking, since the file picker must open straight from the click. Never use `window.confirm` or `alert`.
-- **New** (File → New, no shortcut, as browsers keep Cmd+N) starts "Untitled" with one empty Track 1, selected, and the master, at 120 BPM with no loop, no file handle and no unsaved changes.
-- **Opening** starts at bar 1, and doesn't restore the playhead, selection or open effect windows. A file that can't be read leaves the current song untouched.
+- **While starting** the song is just the master. Only if even a new project can't start does the status show an error. Unsaved changes are still lost on reload; only the saved project is reopened.
+- **Unsaved changes:** File → New and Open ask first in a dialog styled like the others: Save (focused, so Enter saves), Cancel (Escape) and Don't Save on the left, as on macOS. Save carries on once the project is written; cancelling its name or picker keeps the question open. Open asks after picking, since the picker must open straight from the click. Never use `window.confirm` or `alert`.
+- **New** (File → New, no shortcut, as browsers keep Cmd+N) starts "Untitled" with one empty Track 1, selected, and the master, at 120 BPM with no loop, no folder and no unsaved changes.
+- **Opening** starts at bar 1, and doesn't restore the playhead, selection or open effect windows. One that takes longer than 300 ms (`PROGRESS_DIALOG_DELAY`), including reopening at startup, shows an Opening dialog with no buttons, like Saving…, naming the project and counting its audio files as they decode; Escape and clicks outside don't close it, and shortcuts wait. A folder or file that can't be read, or whose `project.json` names missing audio, leaves the current song untouched.
 
 ## Tone.js and Web Audio traps
 
@@ -330,7 +334,7 @@ When testing from an automated browser pane:
 - The console keeps old hot-reload errors, so collect errors with your own listener after reloading.
 - `usePlayheadFollow` only moves a view when the playhead or the transport changes, never when the view appears, or it would undo the piano roll's scroll to the selected region.
 - `next.config.ts` turns off `experimental.reactDebugChannel`: with it, a fresh tab whose first hot-reload connection drops while opening never hydrates and stays on "Loading audio…" with dead buttons. Closing that connection before it opens reproduces it.
-- Native file pickers can't be driven. Stub `window.showSaveFilePicker` and `window.showOpenFilePicker` to capture and supply `.daw` blobs, or set them to `undefined` to test the download fallback.
+- Native file pickers can't be driven. Stub `window.showDirectoryPicker` to return a folder in the origin private file system (`navigator.storage.getDirectory()`), which has the same handle API, and list it to check what a save wrote. Stub `window.showSaveFilePicker` and `window.showOpenFilePicker` the same way for archives, or set all three to `undefined` to test the download fallback.
 
 ## Visual identity
 

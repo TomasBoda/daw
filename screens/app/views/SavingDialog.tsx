@@ -1,36 +1,28 @@
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogTitle,
-} from "@/components/ui/dialog";
 import { useDaw } from "@/hooks/useDaw";
-import { LoaderCircle } from "lucide-react";
+import { BusyDialog } from "./BusyDialog";
 
-/**
- * Covers the app while a save writes, so the song can't change halfway. It
- * has no actions and can't be dismissed: without an `onOpenChange`, Escape and
- * clicks outside ask to close but the open state never changes.
- */
+/** Shows a save that takes more than a moment, counting audio it copies. */
 export const SavingDialog = () => {
     const daw = useDaw();
+    const progress = daw.saveProgress;
 
     return (
-        <Dialog open={daw.isSaving} disablePointerDismissal>
-            <DialogContent
-                showCloseButton={false}
-                className="w-auto gap-0 p-0 sm:max-w-72"
-            >
-                <div className="flex items-center gap-3 px-6 py-5">
-                    <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" />
-                    <div className="flex flex-col gap-0.5">
-                        <DialogTitle>Saving…</DialogTitle>
-                        <DialogDescription>
-                            Writing the project and its audio.
-                        </DialogDescription>
-                    </div>
-                </div>
-            </DialogContent>
-        </Dialog>
+        <BusyDialog
+            open={daw.isSaving}
+            title="Saving…"
+            description={
+                progress ? (
+                    <>
+                        Copying audio{" "}
+                        <span className="font-mono">
+                            {Math.min(progress.copied + 1, progress.total)} of{" "}
+                            {progress.total}
+                        </span>
+                    </>
+                ) : (
+                    "Writing the project."
+                )
+            }
+        />
     );
 };

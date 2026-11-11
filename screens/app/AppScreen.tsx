@@ -9,6 +9,8 @@ import { MixerPanel } from "./views/MixerPanel";
 import { PianoRollPanel } from "./views/PianoRollPanel/PianoRollPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
 import { ReopenProjectDialog } from "./views/ReopenProjectDialog";
+import { OpeningDialog } from "./views/OpeningDialog";
+import { SaveAsDialog } from "./views/SaveAsDialog";
 import { SavingDialog } from "./views/SavingDialog";
 import { SidebarPanel } from "./views/SidebarPanel/SidebarPanel";
 import { TopPanel } from "./views/TopPanel/TopPanel";
@@ -50,7 +52,9 @@ export const AppScreen = () => {
             <EffectWindows />
             <RemoveTrackDialog />
             <UnsavedChangesDialog />
+            <SaveAsDialog />
             <SavingDialog />
+            <OpeningDialog />
             <ReopenProjectDialog />
         </div>
     );

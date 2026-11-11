@@ -1,11 +1,4 @@
-import {
-    strFromU8,
-    strToU8,
-    unzipSync,
-    zipSync,
-    type Unzipped,
-    type Zippable,
-} from "fflate";
+import { inflateSync, strToU8, Zip, ZipPassThrough } from "fflate";
 import {
     DEFAULT_BPM,
     MASTER_TRACK_ID,
@@ -36,17 +29,19 @@ import {
 } from "./tracks";
 
 /**
- * A project is one zip file, so it can be saved from any browser and moved
- * around whole. Inside are `project.json` and an `audio` folder holding the
- * original files that `project.json` refers to by relative path.
+ * A project is saved as a folder holding `project.json` and its audio files,
+ * which `project.json` refers to by relative path (see `projectFolder.ts`).
+ * The same manifest also goes in a single-file archive, a zip with an `audio`
+ * folder, for sharing a project and for browsers that can't write folders.
  *
  * IDs are left out of the file and created afresh on open. They only count up
  * within a session, so saved ones would collide with those made later.
  */
-const MANIFEST_PATH = "project.json";
+export const MANIFEST_PATH = "project.json";
 const FORMAT_NAME = "daw-project";
 /** 2 added instrument tracks, 3 MIDI regions. */
 const FORMAT_VERSION = 3;
+const ARCHIVE_AUDIO_FOLDER = "audio";
 
 export interface Song {
     tracks: Track[];
@@ -55,7 +50,8 @@ export interface Song {
 }
 
 export interface OpenedProject extends Song {
-    audioFiles: Map<string, File>;
+    /** Each audio ID's path in the project, as `project.json` gives it. */
+    audioPaths: Map<string, string>;
     /** Effects in the file that this version of the app doesn't have. */
     skippedEffects: string[];
     /**
@@ -65,54 +61,47 @@ export interface OpenedProject extends Song {
     skippedInstruments: string[];
 }
 
+export interface OpenedArchive extends OpenedProject {
+    audioFiles: Map<string, File>;
+}
+
 /** A problem with a project file, with a message fit to show the user. */
 export class ProjectFileError extends Error {}
 
-/** Case-insensitive, because the archive may be unpacked on such a disk. */
-const getUniqueAudioPath = (fileName: string, archive: Zippable) => {
-    const takenPaths = new Set(
-        Object.keys(archive).map((path) => path.toLowerCase())
+/** Every audio ID the song's regions use. */
+export const getUsedAudioIds = (tracks: Track[]) =>
+    new Set(
+        tracks.flatMap(({ regions }) =>
+            regions.flatMap((region) =>
+                region.kind === "audio" ? [region.audioId] : []
+            )
+        )
     );
-    const baseName = fileName.split("/").pop() as string;
+
+/**
+ * A name for `fileName` in a folder whose names are `taken`, lower-cased:
+ * case-insensitive, because the folder may be on such a disk.
+ */
+export const getUniqueFileName = (fileName: string, taken: Set<string>) => {
+    const baseName = fileName.split("/").pop() || "Audio";
     const extensionStart = baseName.lastIndexOf(".");
     const hasExtension = extensionStart > 0;
     const stem = hasExtension ? baseName.slice(0, extensionStart) : baseName;
     const extension = hasExtension ? baseName.slice(extensionStart) : "";
-    let path = `audio/${baseName}`;
+    let name = baseName;
 
-    for (let copy = 2; takenPaths.has(path.toLowerCase()); copy++) {
-        path = `audio/${stem} ${copy}${extension}`;
+    for (let copy = 2; taken.has(name.toLowerCase()); copy++) {
+        name = `${stem} ${copy}${extension}`;
     }
 
-    return path;
+    return name;
 };
 
-/** Packs the song and only the audio its regions still use. */
-export const createProjectArchive = async (
+/** The song as `project.json`, with each audio ID's file from `getPath`. */
+export const createManifest = (
     { tracks, loop, bpm }: Song,
-    getAudioFile: (audioId: string) => File | undefined
+    getPath: (audioId: string) => string
 ) => {
-    const archive: Zippable = {};
-    const audioPaths = new Map<string, string>();
-
-    for (const region of tracks.flatMap(({ regions }) => regions)) {
-        if (region.kind !== "audio" || audioPaths.has(region.audioId)) {
-            continue;
-        }
-
-        const { audioId } = region;
-        const file = getAudioFile(audioId);
-
-        if (!file) {
-            throw new Error(`No audio stored for ${audioId}`);
-        }
-
-        const path = getUniqueAudioPath(file.name, archive);
-
-        audioPaths.set(audioId, path);
-        archive[path] = new Uint8Array(await file.arrayBuffer());
-    }
-
     const manifest = {
         format: FORMAT_NAME,
         version: FORMAT_VERSION,
@@ -141,7 +130,7 @@ export const createProjectArchive = async (
                     ? {
                           kind: region.kind,
                           name: region.name,
-                          audioFile: audioPaths.get(region.audioId),
+                          audioFile: getPath(region.audioId),
                           startTime: region.startTime,
                           audioOffset: region.offset,
                           duration: region.duration,
@@ -167,12 +156,77 @@ export const createProjectArchive = async (
         })),
     };
 
-    archive[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 4));
+    return JSON.stringify(manifest, null, 4);
+};
 
-    // Audio barely compresses, and storing it keeps saving fast.
-    return new Blob([zipSync(archive, { level: 0 })], {
-        type: "application/zip",
+/**
+ * Streams the song and only the audio its regions use into a zip, one chunk
+ * at a time, so even a large project never has to fit in memory at once.
+ * Audio barely compresses, so it is stored as it is.
+ */
+export const writeProjectArchive = async (
+    song: Song,
+    getAudioFile: (audioId: string) => File | undefined,
+    write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>
+) => {
+    let written = Promise.resolve();
+    let failure: unknown = null;
+    const zip = new Zip((error, chunk) => {
+        if (error) {
+            failure = error;
+        } else {
+            written = written.then(() => write(chunk));
+        }
     });
+    const taken = new Set<string>();
+    const paths = new Map<string, string>();
+
+    for (const audioId of getUsedAudioIds(song.tracks)) {
+        const file = getAudioFile(audioId);
+
+        if (!file) {
+            throw new Error(`No audio stored for ${audioId}`);
+        }
+
+        const name = getUniqueFileName(file.name, taken);
+        const path = `${ARCHIVE_AUDIO_FOLDER}/${name}`;
+        const entry = new ZipPassThrough(path);
+        const reader = file.stream().getReader();
+
+        taken.add(name.toLowerCase());
+        paths.set(audioId, path);
+        zip.add(entry);
+
+        for (;;) {
+            const { done, value } = await reader.read();
+
+            entry.push(done ? new Uint8Array(0) : value, done);
+            // Waits for the disk, so reading never runs far ahead of it.
+            await written;
+
+            if (failure) {
+                throw failure;
+            }
+
+            if (done) {
+                break;
+            }
+        }
+    }
+
+    const manifest = new ZipPassThrough(MANIFEST_PATH);
+
+    zip.add(manifest);
+    manifest.push(
+        strToU8(createManifest(song, (audioId) => paths.get(audioId) ?? "")),
+        true
+    );
+    zip.end();
+    await written;
+
+    if (failure) {
+        throw failure;
+    }
 };
 
 const failInvalid = (): never => {
@@ -254,21 +308,12 @@ const readBpm = (value: unknown) => {
     return bpm >= MIN_BPM && bpm <= MAX_BPM ? bpm : failInvalid();
 };
 
-const unpack = (bytes: Uint8Array): Unzipped => {
-    try {
-        return unzipSync(bytes);
-    } catch {
-        return failInvalid();
-    }
-};
-
-const readManifest = (entries: Unzipped) => {
-    const bytes = entries[MANIFEST_PATH] ?? failInvalid();
-
+/** Parses `project.json`, refusing anything that isn't a project. */
+const readManifest = (text: string) => {
     let parsed: unknown;
 
     try {
-        parsed = JSON.parse(strFromU8(bytes));
+        parsed = JSON.parse(text);
     } catch {
         return failInvalid();
     }
@@ -289,17 +334,15 @@ const readManifest = (entries: Unzipped) => {
 };
 
 /**
- * Reads a project file without touching the current song. Anything malformed
- * is refused here, because bad values would otherwise reach Tone and throw
- * while the app is rendering.
+ * Reads the song from `project.json` without touching the current one, giving
+ * each audio file it names a fresh ID. Anything malformed is refused here,
+ * because bad values would otherwise reach Tone and throw while the app is
+ * rendering.
  */
-export const readProjectArchive = async (
-    file: File
-): Promise<OpenedProject> => {
-    const entries = unpack(new Uint8Array(await file.arrayBuffer()));
-    const manifest = readManifest(entries);
-    const audioFiles = new Map<string, File>();
+export const readProjectManifest = (text: string): OpenedProject => {
+    const manifest = readManifest(text);
     const audioIds = new Map<string, string>();
+    const audioPaths = new Map<string, string>();
     const skippedEffects = new Set<string>();
     const skippedInstruments = new Set<string>();
 
@@ -310,17 +353,10 @@ export const readProjectArchive = async (
             return existing;
         }
 
-        const bytes = entries[path];
-
-        if (!bytes) {
-            throw new ProjectFileError(`The project is missing ${path}`);
-        }
-
         const audioId = createId("audio");
-        const name = path.split("/").pop() as string;
 
         audioIds.set(path, audioId);
-        audioFiles.set(audioId, new File([bytes as BlobPart], name));
+        audioPaths.set(audioId, path);
 
         return audioId;
     };
@@ -455,8 +491,166 @@ export const readProjectArchive = async (
         tracks: [...tracks.filter(({ isMaster }) => !isMaster), masters[0]],
         loop: readLoop(manifest.loop),
         bpm: readBpm(manifest.bpm),
-        audioFiles,
+        audioPaths,
         skippedEffects: [...skippedEffects],
         skippedInstruments: [...skippedInstruments],
     };
+};
+
+const END_OF_DIRECTORY_SIGNATURE = 0x06054b50;
+const DIRECTORY_ENTRY_SIGNATURE = 0x02014b50;
+const LOCAL_HEADER_SIGNATURE = 0x04034b50;
+const END_OF_DIRECTORY_SIZE = 22;
+const MAX_COMMENT_SIZE = 0xffff;
+const LOCAL_HEADER_SIZE = 30;
+const STORED = 0;
+const DEFLATED = 8;
+
+interface ArchiveEntry {
+    method: number;
+    size: number;
+    headerOffset: number;
+}
+
+/** Reads the zip's table of contents from its end. */
+const readArchiveDirectory = async (archive: Blob) => {
+    const tailStart = Math.max(
+        0,
+        archive.size - END_OF_DIRECTORY_SIZE - MAX_COMMENT_SIZE
+    );
+    const tail = new DataView(await archive.slice(tailStart).arrayBuffer());
+    let end = tail.byteLength - END_OF_DIRECTORY_SIZE;
+
+    while (
+        end >= 0 &&
+        tail.getUint32(end, true) !== END_OF_DIRECTORY_SIGNATURE
+    ) {
+        end--;
+    }
+
+    if (end < 0) {
+        return failInvalid();
+    }
+
+    const count = tail.getUint16(end + 10, true);
+    const directorySize = tail.getUint32(end + 12, true);
+    const directoryOffset = tail.getUint32(end + 16, true);
+    const directory = new DataView(
+        await archive
+            .slice(directoryOffset, directoryOffset + directorySize)
+            .arrayBuffer()
+    );
+    const decoder = new TextDecoder();
+    const entries = new Map<string, ArchiveEntry>();
+    let offset = 0;
+
+    for (let index = 0; index < count; index++) {
+        if (
+            offset + 46 > directory.byteLength ||
+            directory.getUint32(offset, true) !== DIRECTORY_ENTRY_SIGNATURE
+        ) {
+            return failInvalid();
+        }
+
+        const nameLength = directory.getUint16(offset + 28, true);
+        const extraLength = directory.getUint16(offset + 30, true);
+        const commentLength = directory.getUint16(offset + 32, true);
+        const name = decoder.decode(
+            new Uint8Array(
+                directory.buffer,
+                directory.byteOffset + offset + 46,
+                nameLength
+            )
+        );
+
+        entries.set(name, {
+            method: directory.getUint16(offset + 10, true),
+            size: directory.getUint32(offset + 20, true),
+            headerOffset: directory.getUint32(offset + 42, true),
+        });
+        offset += 46 + nameLength + extraLength + commentLength;
+    }
+
+    return entries;
+};
+
+/**
+ * One entry's contents as part of the archive. Stored audio is a slice of the
+ * file, so nothing is read until it decodes.
+ */
+const readArchiveEntry = async (
+    archive: Blob,
+    { method, size, headerOffset }: ArchiveEntry
+): Promise<Blob> => {
+    const header = new DataView(
+        await archive
+            .slice(headerOffset, headerOffset + LOCAL_HEADER_SIZE)
+            .arrayBuffer()
+    );
+
+    if (
+        header.byteLength < LOCAL_HEADER_SIZE ||
+        header.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE
+    ) {
+        return failInvalid();
+    }
+
+    const start =
+        headerOffset +
+        LOCAL_HEADER_SIZE +
+        header.getUint16(26, true) +
+        header.getUint16(28, true);
+    const contents = archive.slice(start, start + size);
+
+    if (method === STORED) {
+        return contents;
+    }
+
+    if (method === DEFLATED) {
+        try {
+            const bytes = inflateSync(
+                new Uint8Array(await contents.arrayBuffer())
+            );
+
+            return new Blob([bytes as BlobPart]);
+        } catch {
+            return failInvalid();
+        }
+    }
+
+    return failInvalid();
+};
+
+/**
+ * Reads a single-file project, without touching the current song. Its audio
+ * comes as slices of the file rather than being read in whole up front.
+ */
+export const readProjectArchive = async (
+    file: File
+): Promise<OpenedArchive> => {
+    const entries = await readArchiveDirectory(file);
+    const manifestEntry = entries.get(MANIFEST_PATH) ?? failInvalid();
+    const project = readProjectManifest(
+        await (await readArchiveEntry(file, manifestEntry)).text()
+    );
+    const audioFiles = new Map(
+        await Promise.all(
+            [...project.audioPaths].map(async ([audioId, path]) => {
+                const entry = entries.get(path);
+
+                if (!entry) {
+                    throw new ProjectFileError(
+                        `The project is missing ${path}`
+                    );
+                }
+
+                const contents = await readArchiveEntry(file, entry);
+                const name = path.split("/").pop() as string;
+
+                return [audioId, new File([contents], name)] as const;
+            })
+        )
+    );
+
+    return { ...project, audioFiles };
 };

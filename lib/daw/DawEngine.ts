@@ -20,13 +20,14 @@ import { DEFAULT_VELOCITY } from "./midi";
 import { NoteScheduler, type NoteSource } from "./noteScheduler";
 import { stretchAudio } from "./stretch/stretchAudio";
 import type { Loop } from "./timeline";
-import type {
-    AudioRegion,
-    EffectInstance,
-    InstrumentInstance,
-    MidiRegion,
-    RegionRange,
-    Track,
+import {
+    createId,
+    type AudioRegion,
+    type EffectInstance,
+    type InstrumentInstance,
+    type MidiRegion,
+    type RegionRange,
+    type Track,
 } from "./tracks";
 import { createWaveform } from "./waveform";
 
@@ -36,6 +37,17 @@ interface DecodedAudio {
     file: File;
     buffer: AudioBuffer;
 }
+
+/** Audio an import added, or found already in the song. */
+export interface ImportedAudio {
+    audioId: string;
+    duration: number;
+}
+
+const hashBytes = async (bytes: ArrayBuffer) =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
 
 interface ActiveEffect {
     processor: EffectProcessor;
@@ -116,8 +128,15 @@ export class DawEngine {
      */
     private stretchedBuffers = new Map<string, AudioBuffer>();
     private pendingStretches = new Map<string, Promise<void>>();
-    /** The original files, which is what a saved project contains. */
+    /**
+     * The original files, which is what a saved project contains: a copy in
+     * memory, or the file in the project folder once it has been written.
+     */
     private audioFiles = new Map<string, File>();
+    /** Each import by its content, so the same audio is only kept once. */
+    private importsByHash = new Map<string, Promise<ImportedAudio>>();
+    /** Content hashes, worked out only when an import of the same size comes. */
+    private audioHashes = new Map<string, Promise<string>>();
     private waveforms = new Map<string, string>();
     private channels = new Map<string, TrackChannel>();
     private regionVoices = new Map<string, RegionVoice>();
@@ -149,14 +168,111 @@ export class DawEngine {
     private positionListeners = new Set<Listener>();
     private transportStateListeners = new Set<Listener>();
 
-    /** Fetches audio from URLs and resolves with each source's duration. */
-    /** Decodes a local file and resolves with its duration. */
-    async importAudio(audioId: string, file: File): Promise<number> {
-        const audio = await this.decode(file);
+    /**
+     * Decodes a local file, unless the song already has the same audio, as
+     * when a file or library sound is added twice. Either way one copy plays,
+     * and a saved project holds one file.
+     */
+    async importAudio(file: File): Promise<ImportedAudio> {
+        const bytes = await file.arrayBuffer();
+        const hash = await hashBytes(bytes);
+
+        for (;;) {
+            const known = this.importsByHash.get(hash);
+
+            if (!known) {
+                break;
+            }
+
+            const found = await known.catch(() => null);
+
+            // Audio released since, or an import that failed, doesn't count.
+            if (found && this.buffers.has(found.audioId)) {
+                return found;
+            }
+
+            if (this.importsByHash.get(hash) === known) {
+                this.importsByHash.delete(hash);
+            }
+        }
+
+        // Registered before any await, so a second import of the same audio
+        // made meanwhile waits for this one rather than decoding it again.
+        const imported = this.addImport(file, bytes, hash);
+
+        this.importsByHash.set(hash, imported);
+
+        return imported;
+    }
+
+    private async addImport(
+        file: File,
+        bytes: ArrayBuffer,
+        hash: string
+    ): Promise<ImportedAudio> {
+        const existing = await this.findAudio(bytes.byteLength, hash);
+
+        if (existing) {
+            return existing;
+        }
+
+        const audioId = createId("audio");
+        const audio = await this.decode(file, bytes, true);
 
         this.storeAudio(audioId, audio);
+        this.audioHashes.set(audioId, Promise.resolve(hash));
 
-        return audio.buffer.duration;
+        return { audioId, duration: audio.buffer.duration };
+    }
+
+    /** Opened audio is only read and hashed when an import is its size. */
+    private async findAudio(size: number, hash: string) {
+        for (const [audioId, file] of this.audioFiles) {
+            if (file.size !== size) {
+                continue;
+            }
+
+            let known = this.audioHashes.get(audioId);
+
+            if (!known) {
+                known = file.arrayBuffer().then(hashBytes);
+                this.audioHashes.set(audioId, known);
+            }
+
+            const buffer = this.buffers.get(audioId);
+
+            if (buffer && (await known.catch(() => null)) === hash) {
+                return { audioId, duration: buffer.duration };
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Keeps the project folder's copy of the audio instead of the one in
+     * memory, which frees that memory, as the folder's file never changes.
+     */
+    setAudioFile(audioId: string, file: File) {
+        if (this.audioFiles.has(audioId)) {
+            this.audioFiles.set(audioId, file);
+        }
+    }
+
+    /** Forgets audio the song no longer uses, whose file has been deleted. */
+    releaseAudio(audioIds: Iterable<string>) {
+        for (const audioId of audioIds) {
+            this.buffers.delete(audioId);
+            this.audioFiles.delete(audioId);
+            this.audioHashes.delete(audioId);
+            this.waveforms.delete(audioId);
+
+            for (const key of this.stretchedBuffers.keys()) {
+                if (key.startsWith(`${audioId}@`)) {
+                    this.stretchedBuffers.delete(key);
+                }
+            }
+        }
     }
 
     /**
@@ -198,18 +314,41 @@ export class DawEngine {
      */
     async replaceAudio(
         files: Map<string, File>,
-        signal?: AbortSignal,
-        stretched: StretchedAudio[] = []
+        {
+            signal,
+            stretched = [],
+            isOwned = false,
+            onProgress,
+        }: {
+            signal?: AbortSignal;
+            stretched?: StretchedAudio[];
+            /**
+             * Whether the files are the project folder's own, which never
+             * change, so they needn't be copied into memory.
+             */
+            isOwned?: boolean;
+            /** Receives how many of the files have decoded so far. */
+            onProgress?: (decoded: number, total: number) => void;
+        } = {}
     ) {
         // Everything is scheduled by hand, so Tone's scheduling lookahead would
         // only make the transport report a position ahead of what is audible.
         Tone.getContext().lookAhead = 0;
 
+        let decodedCount = 0;
         const decoded = await Promise.all(
-            [...files].map(
-                async ([audioId, file]) =>
-                    [audioId, await this.decode(file)] as const
-            )
+            [...files].map(async ([audioId, file]) => {
+                const audio = await this.decode(
+                    file,
+                    await file.arrayBuffer(),
+                    !isOwned
+                );
+
+                decodedCount++;
+                onProgress?.(decodedCount, files.size);
+
+                return [audioId, audio] as const;
+            })
         );
 
         const buffers = new Map(
@@ -261,6 +400,8 @@ export class DawEngine {
         this.buffers.clear();
         this.stretchedBuffers.clear();
         this.audioFiles.clear();
+        this.importsByHash.clear();
+        this.audioHashes.clear();
         this.waveforms.clear();
         this.returnPosition = 0;
         this.moveTransport(0);
@@ -577,14 +718,22 @@ export class DawEngine {
         }
     };
 
-    /** Keeps a copy of the bytes, as the file on disk may change or vanish. */
-    private async decode(file: File): Promise<DecodedAudio> {
-        const bytes = await file.arrayBuffer();
+    /**
+     * Keeps a copy of the bytes when asked, as a file the user picked may
+     * change or vanish on disk.
+     */
+    private async decode(
+        file: File,
+        bytes: ArrayBuffer,
+        keepCopy: boolean
+    ): Promise<DecodedAudio> {
         // Decoding empties `bytes`, so this has to be copied before that.
-        const copy = new File([bytes], file.name, { type: file.type });
+        const stored = keepCopy
+            ? new File([bytes], file.name, { type: file.type })
+            : file;
 
         return {
-            file: copy,
+            file: stored,
             buffer: await Tone.getContext().decodeAudioData(bytes),
         };
     }

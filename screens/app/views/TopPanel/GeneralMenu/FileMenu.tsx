@@ -7,6 +7,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
+import { canSaveProjectFolders } from "@/lib/daw/projectFiles";
 import { ChangeEvent, useRef } from "react";
 import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
@@ -34,6 +35,46 @@ const OpenButton = () => {
         >
             Open…
             <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
+        </DropdownMenuItem>
+    );
+};
+
+/**
+ * For single-file `.daw` projects, such as one shared or saved before. Without
+ * folders, Open takes these already. Menu items only render once the menu
+ * opens, in the browser, so this can check for folder support.
+ */
+const OpenArchiveButton = () => {
+    const daw = useDaw();
+
+    if (!canSaveProjectFolders()) {
+        return null;
+    }
+
+    return (
+        <DropdownMenuItem
+            disabled={daw.status !== "ready"}
+            onClick={daw.openArchive}
+        >
+            Open Archive…
+        </DropdownMenuItem>
+    );
+};
+
+/** A single file holding the whole project, to send or move. Without folders, Save makes one already. */
+const ExportArchiveButton = () => {
+    const daw = useDaw();
+
+    if (!canSaveProjectFolders()) {
+        return null;
+    }
+
+    return (
+        <DropdownMenuItem
+            disabled={daw.status !== "ready"}
+            onClick={daw.exportArchive}
+        >
+            Export Archive…
         </DropdownMenuItem>
     );
 };
@@ -97,6 +138,7 @@ const ImportButton = ({ onSelect }: ImportButtonProps) => {
 /** Starting, opening, importing into, saving and bouncing the project. */
 export const FileMenu = () => {
     const daw = useDaw();
+
     // Outside the menu, so it still exists after the menu closes.
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +168,7 @@ export const FileMenu = () => {
                 <DropdownMenuContent className="w-52">
                     <NewButton />
                     <OpenButton />
+                    <OpenArchiveButton />
 
                     <DropdownMenuSeparator />
 
@@ -135,6 +178,7 @@ export const FileMenu = () => {
 
                     <SaveButton />
                     <SaveAsButton />
+                    <ExportArchiveButton />
 
                     <DropdownMenuSeparator />
 

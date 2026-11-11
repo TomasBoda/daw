@@ -28,14 +28,28 @@ declare global {
         showOpenFilePicker?: (options: {
             types: PickerType[];
         }) => Promise<FileSystemFileHandle[]>;
+        showDirectoryPicker?: (options: {
+            id?: string;
+            mode?: "read" | "readwrite";
+            startIn?: "documents" | "desktop" | "music";
+        }) => Promise<FileSystemDirectoryHandle>;
     }
 }
 
-/** Where a project was saved. Without a handle, Save has to download again. */
-export interface SavedProjectFile {
-    name: string;
-    handle: FileSystemFileHandle | null;
-}
+/** Writes a file's contents in chunks, to disk or into a download. */
+export type FileContents = (
+    write: (chunk: Blob | Uint8Array<ArrayBuffer>) => Promise<void>
+) => Promise<void>;
+
+/** Remembers the last folder projects were opened or saved in. */
+const PROJECT_PICKER_ID = "projects";
+
+/**
+ * Whether projects can be saved as folders, which only Chromium can do.
+ * Elsewhere every save downloads a single-file archive.
+ */
+export const canSaveProjectFolders = () =>
+    typeof window !== "undefined" && window.showDirectoryPicker !== undefined;
 
 export interface PickedProjectFile {
     file: File;
@@ -62,8 +76,8 @@ interface PermissionedHandle {
 
 const READ_AND_WRITE = { mode: "readwrite" } as const;
 
-/** Whether the page may still read the file and save over it without asking. */
-export const canAccessFile = async (handle: FileSystemFileHandle) => {
+/** Whether the page may still read the file or folder and save over it. */
+export const canAccessFile = async (handle: FileSystemHandle) => {
     const { queryPermission } = handle as PermissionedHandle;
 
     return (
@@ -76,7 +90,7 @@ export const canAccessFile = async (handle: FileSystemFileHandle) => {
  * Asks to read the file and save over it again, as a reload forgets that.
  * Browsers only show the prompt from a user gesture, such as a click.
  */
-export const requestFileAccess = async (handle: FileSystemFileHandle) => {
+export const requestFileAccess = async (handle: FileSystemHandle) => {
     const { requestPermission } = handle as PermissionedHandle;
 
     return (
@@ -85,9 +99,9 @@ export const requestFileAccess = async (handle: FileSystemFileHandle) => {
     );
 };
 
-/** A remembered file's project name, from its file name. */
-export const getHandleProjectName = (handle: FileSystemFileHandle) =>
-    getProjectName(handle.name);
+/** A remembered project's name: its folder's, or its file's without `.daw`. */
+export const getHandleProjectName = (handle: FileSystemHandle) =>
+    handle.kind === "directory" ? handle.name : getProjectName(handle.name);
 
 /** Resolves with null when the user dismisses the browser's file picker. */
 const orCancelled = async <T>(picker: Promise<T>) => {
@@ -113,46 +127,51 @@ const downloadFile = (blob: Blob, fileName: string) => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
-interface WrittenFile {
-    fileName: string;
-    /** Null when the browser could only download the file. */
-    handle: FileSystemFileHandle | null;
-}
+/** Collects the contents into a blob, which the browser may keep on disk. */
+const downloadContents = async (contents: FileContents, fileName: string) => {
+    const parts: BlobPart[] = [];
+
+    await contents(async (chunk) => {
+        parts.push(chunk as BlobPart);
+    });
+    downloadFile(new Blob(parts), fileName);
+};
 
 /**
- * Saves over `handle`, or asks where to save when there is no handle yet.
- * Browsers without file access download the file instead. Resolves with null
- * if the user cancels.
+ * Asks where to save a new file. Browsers without file access download it
+ * instead. `onStart` runs once a place is chosen, before the slow part.
+ * Resolves with false if the user cancels.
  */
-const writeFile = async (
-    createFile: () => Promise<Blob>,
+const writeNewFile = async (
+    contents: FileContents,
     fileName: string,
     types: PickerType[],
-    handle: FileSystemFileHandle | null
-): Promise<WrittenFile | null> => {
+    onStart: () => void
+) => {
     if (!window.showSaveFilePicker) {
-        downloadFile(await createFile(), fileName);
+        onStart();
+        await downloadContents(contents, fileName);
 
-        return { fileName, handle: null };
+        return true;
     }
 
-    // The picker and permission prompt need a user gesture, which expires, so
-    // both have to come before the slow part of creating the file.
-    const target =
-        handle ??
-        (await orCancelled(
-            window.showSaveFilePicker({ suggestedName: fileName, types })
-        ));
+    // The picker needs a user gesture, which expires, so it has to come
+    // before the slow part of creating the file.
+    const target = await orCancelled(
+        window.showSaveFilePicker({ suggestedName: fileName, types })
+    );
 
     if (!target) {
-        return null;
+        return false;
     }
+
+    onStart();
 
     // Writes go to a temporary file, so a failure leaves the old file whole.
     const writable = await target.createWritable();
 
     try {
-        await writable.write(await createFile());
+        await contents((chunk) => writable.write(chunk));
         await writable.close();
     } catch (error) {
         await writable.abort();
@@ -160,45 +179,78 @@ const writeFile = async (
         throw error;
     }
 
-    return { fileName: target.name, handle: target };
+    return true;
 };
 
-/** Saves the project, over `handle` when it has been saved before. */
-export const writeProjectFile = async (
-    createArchive: () => Promise<Blob>,
+/**
+ * Asks where to save a single-file project archive. Resolves with false if
+ * the user cancels.
+ */
+export const writeArchiveFile = (
+    contents: FileContents,
     projectName: string,
-    handle: FileSystemFileHandle | null
-): Promise<SavedProjectFile | null> => {
-    const written = await writeFile(
-        createArchive,
+    onStart: () => void
+) =>
+    writeNewFile(
+        contents,
         projectName + PROJECT_EXTENSION,
         PROJECT_PICKER_TYPES,
-        handle
+        onStart
     );
 
-    return (
-        written && {
-            name: getProjectName(written.fileName),
-            handle: written.handle,
-        }
-    );
-};
+/** Downloads a project archive, for browsers that can't save folders. */
+export const downloadArchiveFile = (
+    contents: FileContents,
+    projectName: string
+) => downloadContents(contents, projectName + PROJECT_EXTENSION);
 
 /**
  * Asks where to save a bounce, always as a new file. Resolves with false if
  * the user cancels.
  */
-export const writeAudioFile = async (
+export const writeAudioFile = (
     createAudio: () => Promise<Blob>,
     projectName: string,
-    format: AudioFormat
+    format: AudioFormat,
+    onStart: () => void
 ) =>
-    (await writeFile(
-        createAudio,
+    writeNewFile(
+        async (write) => write(await createAudio()),
         `${projectName}.${format}`,
         AUDIO_PICKER_TYPES[format],
-        null
-    )) !== null;
+        onStart
+    );
+
+/**
+ * Asks where to put a project folder, as the folder it goes in. Resolves
+ * with null if the user cancels.
+ */
+export const pickProjectLocation = () =>
+    orCancelled(
+        (
+            window.showDirectoryPicker as NonNullable<
+                Window["showDirectoryPicker"]
+            >
+        )({
+            id: PROJECT_PICKER_ID,
+            mode: "readwrite",
+            startIn: "documents",
+        })
+    );
+
+/** Asks for a project folder to open. Resolves with null if cancelled. */
+export const pickProjectFolder = () =>
+    orCancelled(
+        (
+            window.showDirectoryPicker as NonNullable<
+                Window["showDirectoryPicker"]
+            >
+        )({
+            id: PROJECT_PICKER_ID,
+            // Asked now, so saving later doesn't need a second prompt.
+            mode: "readwrite",
+        })
+    );
 
 const pickWithFileInput = () =>
     new Promise<File | null>((resolve) => {
@@ -211,7 +263,7 @@ const pickWithFileInput = () =>
         input.click();
     });
 
-/** Asks for a project to open. Resolves with null if the user cancels. */
+/** Asks for a project archive to open. Resolves with null if cancelled. */
 export const pickProjectFile = async (): Promise<PickedProjectFile | null> => {
     if (!window.showOpenFilePicker) {
         const file = await pickWithFileInput();
