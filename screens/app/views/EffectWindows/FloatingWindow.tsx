@@ -27,6 +27,8 @@ interface FloatingWindowProps {
     stackIndex: number;
     /** The handle the window is dragged by. Its own buttons keep their clicks. */
     titleBar: ReactNode;
+    /** Where it first opens. Without it, windows cascade from the top left. */
+    getInitialPosition?: () => { x: number; y: number };
     children: ReactNode;
 }
 
@@ -39,10 +41,11 @@ export const FloatingWindow = ({
     label,
     stackIndex,
     titleBar,
+    getInitialPosition = getNextWindowPosition,
     children,
 }: FloatingWindowProps) => {
     const daw = useDaw();
-    const [position, setPosition] = useState(getNextWindowPosition);
+    const [position, setPosition] = useState(getInitialPosition);
     const dragOffset = useRef({ x: 0, y: 0 });
 
     const handleTitlePointerDown = (event: PointerEvent<HTMLDivElement>) => {

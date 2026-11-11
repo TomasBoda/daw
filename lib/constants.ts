@@ -140,6 +140,9 @@ export const PIANO_ROLL_ROW_HEIGHT = 14;
 /** The piano roll's keyboard, the w-14 column left of the notes. */
 export const PIANO_ROLL_KEYS_WIDTH = 56;
 
+/** The keyboard window's place in the floating windows' stack. */
+export const KEYBOARD_WINDOW_ID = "keyboard";
+
 // Gestures
 
 /** How far the pointer must travel before a press counts as a drag. */

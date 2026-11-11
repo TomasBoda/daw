@@ -1,10 +1,12 @@
 import { useDaw } from "@/hooks/useDaw";
+import { KEYBOARD_WINDOW_ID } from "@/lib/constants";
+import { KeyboardWindow } from "../KeyboardWindow/KeyboardWindow";
 import { EffectWindow } from "./EffectWindow";
 import { InstrumentWindow } from "./InstrumentWindow";
 
 /**
- * Every open effect and instrument window, stacked in the order they were
- * last touched.
+ * Every open effect and instrument window, and the keyboard, stacked in the
+ * order they were last touched.
  */
 export const EffectWindows = () => {
     const { tracks, openEffectIds } = useDaw();
@@ -37,6 +39,12 @@ export const EffectWindows = () => {
                         />
                     )),
             ])}
+
+            {openEffectIds.includes(KEYBOARD_WINDOW_ID) && (
+                <KeyboardWindow
+                    stackIndex={openEffectIds.indexOf(KEYBOARD_WINDOW_ID)}
+                />
+            )}
         </div>
     );
 };

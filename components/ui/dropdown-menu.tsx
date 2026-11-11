@@ -1,9 +1,9 @@
 "use client";
 
-import * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ChevronRightIcon, CheckIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import * as React from "react";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
     return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -168,20 +168,22 @@ function DropdownMenuCheckboxItem({
             data-slot="dropdown-menu-checkbox-item"
             data-inset={inset}
             className={cn(
-                "relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-[13px] outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-8 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                // The check sits inline before the label, so labels line up
+                // left, a checked one moves over for it, and a shortcut can run
+                // to the right edge like other items'.
+                "group/dropdown-menu-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-[13px] outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-8 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
                 className
             )}
             checked={checked}
             {...props}
         >
-            <span
-                className="pointer-events-none absolute right-2 flex items-center justify-center"
+            {/* Only rendered while checked, so it takes no room otherwise. */}
+            <MenuPrimitive.CheckboxItemIndicator
+                className="pointer-events-none flex items-center justify-center"
                 data-slot="dropdown-menu-checkbox-item-indicator"
             >
-                <MenuPrimitive.CheckboxItemIndicator>
-                    <CheckIcon className="size-3.5 text-primary" />
-                </MenuPrimitive.CheckboxItemIndicator>
-            </span>
+                <CheckIcon className="size-3.5 text-primary" />
+            </MenuPrimitive.CheckboxItemIndicator>
             {children}
         </MenuPrimitive.CheckboxItem>
     );
@@ -258,18 +260,18 @@ function DropdownMenuShortcut({
 
 export {
     DropdownMenu,
-    DropdownMenuPortal,
-    DropdownMenuTrigger,
+    DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuGroup,
-    DropdownMenuLabel,
     DropdownMenuItem,
-    DropdownMenuCheckboxItem,
+    DropdownMenuLabel,
+    DropdownMenuPortal,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
     DropdownMenuSub,
-    DropdownMenuSubTrigger,
     DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
+    DropdownMenuTrigger,
 };

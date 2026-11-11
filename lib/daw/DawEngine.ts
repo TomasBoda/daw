@@ -138,6 +138,8 @@ export class DawEngine {
     private queueTimer: number | null = null;
     private metronome = new Metronome();
     private notes = new NoteScheduler();
+    /** Starting the audio context for a live note, while it's under way. */
+    private starting: Promise<void> | null = null;
     /** Notes are placed in beats, so playing them needs the tempo. */
     private bpm = DEFAULT_BPM;
     /** Survives `unload`, as a preview has nothing to do with the song. */
@@ -377,6 +379,43 @@ export class DawEngine {
             DEFAULT_VELOCITY
         );
     };
+
+    /**
+     * Holds a note on a track's instrument until `stopNote`, as a key played
+     * live does. The first press may have to start the audio context first.
+     */
+    startNote = (trackId: string, pitch: number, velocity: number) =>
+        this.whenRunning(() =>
+            this.channels
+                .get(trackId)
+                ?.instrument?.processor.noteOn(pitch, Tone.now(), velocity)
+        );
+
+    stopNote = (trackId: string, pitch: number) =>
+        this.whenRunning(() =>
+            this.channels
+                .get(trackId)
+                ?.instrument?.processor.noteOff(pitch, Tone.now())
+        );
+
+    /**
+     * Runs `play` now if audio is running, or once it starts. Starting is
+     * shared, so a key released before it starts still stops after it began.
+     */
+    private whenRunning(play: () => void) {
+        if (Tone.getContext().state === "running" && !this.starting) {
+            play();
+
+            return;
+        }
+
+        this.starting ??= Tone.start().finally(() => {
+            this.starting = null;
+        });
+        this.starting.then(play, (error: unknown) =>
+            console.warn("Couldn't start audio", error)
+        );
+    }
 
     setMetronomeEnabled(isEnabled: boolean) {
         this.metronome.setEnabled(isEnabled);

@@ -6,7 +6,13 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
-import { Blocks, KeyboardMusic, Library, SlidersVertical } from "lucide-react";
+import {
+    Blocks,
+    Keyboard,
+    KeyboardMusic,
+    Library,
+    SlidersVertical,
+} from "lucide-react";
 import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
 const LibraryPanelButton = () => {
@@ -73,6 +79,22 @@ const PianoRollPanelButton = () => {
     );
 };
 
+const KeyboardButton = () => {
+    const daw = useDaw();
+
+    return (
+        <DropdownMenuCheckboxItem
+            checked={daw.isKeyboardOpen}
+            onCheckedChange={daw.toggleKeyboard}
+            closeOnClick
+        >
+            <Keyboard />
+            Keyboard
+            <DropdownMenuShortcut>⌘K</DropdownMenuShortcut>
+        </DropdownMenuCheckboxItem>
+    );
+};
+
 /** Duplicates the panel toggles, as a Logic-style View menu. */
 export const ViewMenu = () => (
     <DropdownMenu>
@@ -85,6 +107,7 @@ export const ViewMenu = () => (
             <MixerPanelButton />
             <EffectsPanelButton />
             <PianoRollPanelButton />
+            <KeyboardButton />
         </DropdownMenuContent>
     </DropdownMenu>
 );

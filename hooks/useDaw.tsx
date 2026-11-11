@@ -3,6 +3,7 @@
 import {
     DEFAULT_BPM,
     DEFAULT_PROJECT_NAME,
+    KEYBOARD_WINDOW_ID,
     MAX_VOLUME_DB,
     MIN_REGION_DURATION,
     MIN_VOLUME_DB,
@@ -199,6 +200,12 @@ type DawContextType = {
      * run past its end.
      */
     setRegionNotes: (notes: Map<string, MidiNote[]>) => void;
+    /** The floating keyboard that plays the selected instrument track live. */
+    isKeyboardOpen: boolean;
+    toggleKeyboard: () => void;
+    /** Holds a note on a track's instrument until `stopNote`, as a key does. */
+    startNote: (trackId: string, pitch: number, velocity: number) => void;
+    stopNote: (trackId: string, pitch: number) => void;
     /** Plays one note on a track's instrument, as picking it in the piano roll does. */
     auditionNote: (trackId: string, pitch: number) => void;
     /**
@@ -788,6 +795,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
         },
         [updateEffects]
+    );
+
+    const isKeyboardOpen = openEffectIds.includes(KEYBOARD_WINDOW_ID);
+
+    const toggleKeyboard = useCallback(
+        () =>
+            setOpenEffectIds((current) =>
+                current.includes(KEYBOARD_WINDOW_ID)
+                    ? current.filter((id) => id !== KEYBOARD_WINDOW_ID)
+                    : [...current, KEYBOARD_WINDOW_ID]
+            ),
+        []
     );
 
     const openEffectWindow = useCallback((effectId: string) => {
@@ -1392,7 +1411,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     song.tracks.find(({ isMaster }) => !isMaster)?.id ?? null
                 )
             );
-            setOpenEffectIds([]);
+            // The keyboard isn't part of the song, so it stays open.
+            setOpenEffectIds((current) =>
+                current.filter((id) => id === KEYBOARD_WINDOW_ID)
+            );
             // Its audio belongs to the project that was just closed.
             setClipboard(null);
         },
@@ -1754,6 +1776,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     // Also stops the browser from printing the page.
                     event.preventDefault();
                     toggleBottomPanel("pianoRoll");
+                } else if (key === "k") {
+                    event.preventDefault();
+                    toggleKeyboard();
                 } else if (key === "l") {
                     // Also stops the browser from focusing its address bar.
                     event.preventDefault();
@@ -1803,6 +1828,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isSaving,
         projectToReopen,
         toggleBottomPanel,
+        toggleKeyboard,
         toggleTrackMute,
         toggleTrackSolo,
         copySelection,
@@ -1961,6 +1987,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                             : track
                     )
                 ),
+            isKeyboardOpen,
+            toggleKeyboard,
+            startNote: engine.startNote,
+            stopNote: engine.stopNote,
             auditionNote: (trackId, pitch) => {
                 engine.auditionNote(trackId, pitch).catch((error) => {
                     console.warn("Failed to play a note", error);
@@ -2568,6 +2598,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         engine,
         tracks,
         toggleBottomPanel,
+        toggleKeyboard,
         setTrackVolume,
         setTrackColor,
         setTrackPan,
@@ -2582,6 +2613,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isPianoRollOpen,
         selectedNoteKeys,
         pianoRollRequest,
+        isKeyboardOpen,
         isLibraryOpen,
         status,
         notice,
