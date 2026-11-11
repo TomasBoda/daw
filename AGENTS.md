@@ -31,10 +31,14 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `hooks/useDaw.tsx`                            | All app state and actions, keyboard shortcuts, `useDaw`, `usePlayhead`   |
 | `hooks/useReorderDrag.ts`                     | Drag to reorder a list: tracks and effects in the effects panel          |
 | `hooks/useTrackDrag.ts`                       | Track reordering on top of it, shared by the sidebar and the mixer       |
+| `hooks/usePlayheadFollow.ts`                  | Pages a timeline along with the playhead; the timeline and piano roll    |
 | `lib/constants.ts`                            | Every constant shared across files: limits, defaults, palette, sizes     |
 | `lib/daw/DawEngine.ts`                        | Owns every Tone.js object: routing, transport, scheduling, loops, meters |
 | `lib/daw/tracks.ts`                           | `Track`, `Region`, `EffectInstance` types and the initial master track   |
 | `lib/daw/regions.ts`                          | No-overlap placement, trimming and stretching rules                      |
+| `lib/daw/midi.ts`                             | MIDI note timing, new regions and notes, growing a region to its notes   |
+| `lib/daw/noteEdits.ts`                        | Piano roll edits: move, resize, quantize, back to beats (pure)           |
+| `lib/daw/noteScheduler.ts`                    | Queues MIDI notes just ahead of playback, including across loops         |
 | `lib/daw/stretch/wsola.ts`                    | Pitch-preserving time-stretch (WSOLA), pure and testable in Node         |
 | `lib/daw/stretch/stretchAudio.ts`             | Runs the stretch on a Web Worker (`stretch.worker.ts`)                   |
 | `lib/daw/timeline.ts`                         | Tempo, pixel scale, snapping and timeline length                         |
@@ -50,7 +54,12 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `lib/daw/library/library.ts`                  | Library types, `defineLibraryCategory` and `loadLibrarySound`            |
 | `lib/daw/library/registry.ts`                 | `LIBRARY_CATEGORIES`, the categories the library lists                   |
 | `lib/daw/library/categories/*.ts`             | One file per category, its sounds in `public/library/<folder>`           |
-| `lib/daw/library/preview.ts`                  | Plays one library sound at a time, apart from the song                   |
+| `lib/daw/library/preview.ts`                  | Plays one library sound or instrument at a time, apart from the song     |
+| `lib/daw/instruments/instrument.ts`           | The instrument contract, `defineInstrument` and shared helpers           |
+| `lib/daw/instruments/registry.ts`             | `INSTRUMENTS` and `INSTRUMENT_CATEGORIES`, what tracks can play          |
+| `lib/daw/instruments/*Instrument.ts`          | One file per instrument (synth)                                          |
+| `lib/daw/instruments/VoicePool.ts`            | Plays notes on Tone voices at exact times; replaces `Tone.PolySynth`     |
+| `lib/daw/instruments/drums.ts`                | One-shot drums: `createDrumProcessor`, key tuning and preview patterns   |
 | `lib/daw/effects/effect.ts`                   | The effect contract, `defineEffect` and shared helpers                   |
 | `lib/daw/effects/registry.ts`                 | `EFFECTS`, the list of effects users can add                             |
 | `lib/daw/effects/EqGraph.tsx`                 | The EQ display both EQs share: response curve, spectrum, point overlay   |
@@ -62,15 +71,17 @@ There is no automated test suite. Verify audio behaviour in the browser (see [Ve
 | `screens/app/views/TopPanel/`                 | Control bar: menus, panel toggles, transport, display, status            |
 | `screens/app/views/TopPanel/GeneralMenu/`     | File, Edit and View menus, one file each                                 |
 | `screens/app/views/TopPanel/PositionDisplay/` | Bar, time, tempo field and signature readouts                            |
-| `screens/app/views/LibraryPanel/`             | The sound library: categories, sounds, preview and add                   |
+| `screens/app/views/LibraryPanel/`             | The library: Sounds and Instruments tabs, preview, add and load          |
 | `screens/app/views/SidebarPanel/`             | Track headers: the panel and one row per track                           |
 | `screens/app/views/TracksPanel/`              | Zoom, loop strip, ruler, playhead and its follower, region drag and trim |
 | `screens/app/views/MixerPanel.tsx`            | The mixer: a channel strip per track                                     |
 | `screens/app/views/ChannelStrip/`             | A channel strip, its fader scale and its Audio FX slots                  |
 | `screens/app/views/TrackControls/`            | Track menu, name, mute and solo, pan knob, volume slider, level meter    |
 | `screens/app/views/EffectsPanel/`             | The selected track's strip and effects side by side, in place of mixer   |
-| `screens/app/views/EffectWindows/`            | Floating effect editor windows                                           |
+| `screens/app/views/EffectWindows/`            | Floating effect and instrument editor windows                            |
+| `screens/app/views/PianoRollPanel/`           | The piano roll: keyboard, ruler, note grid, toolbar and note gestures    |
 | `screens/app/views/EffectView/`               | Effect menu, title bar, fixed-height body and knob, shared by both       |
+| `screens/app/views/InstrumentView/`           | Instrument menu, title bar and knobs, for windows and the effects panel  |
 | `screens/app/views/BounceDialog/`             | The Bounce dialog: range, format, quality, rate, tails and normalising   |
 | `screens/app/views/RemoveTrackDialog.tsx`     | Confirms deleting a track that holds regions                             |
 | `screens/app/views/UnsavedChangesDialog.tsx`  | Save, Don't Save or Cancel before a new or opened project replaces it    |
@@ -88,7 +99,7 @@ Each file exports one component. Small private parts only it uses, like a menu's
 **Signal path:**
 
 ```
-Region players -> track input (Gain) -> effects, in order -> Tone.Channel (fader, pan, solo) -> master input
+Region players, or the instrument -> track input (Gain) -> effects, in order -> Tone.Channel (fader, pan, solo) -> master input
 Master input -> master effects -> Tone.Volume (fader) -> speakers
 ```
 
@@ -96,7 +107,13 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **The track headers and the timeline share one scroll container** (in `AppScreen.tsx`), so they never drift apart while scrolling. The sidebar sticks to its left edge and the loop strip, ruler and "Tracks" header stick to its top, so anything sticky needs an opaque background. The sidebar covers the scroller's first `SIDEBAR_WIDTH` pixels, which code that scrolls the timeline, such as `PlayheadFollower`, has to subtract.
 
+**Tracks are audio or instrument tracks** (`Track.kind`). An instrument track always has an `instrument` (`InstrumentInstance`: type and values), and `syncInstrument` builds its processor feeding the track's input, so effects, fader, pan, solo and meter work as for audio. Regions keep to their own kind of track (`canHoldRegions`): audio regions on audio tracks, MIDI regions on instrument tracks, and drags, pastes and library sounds are refused elsewhere. An instrument's window shares the effect windows' stack, keyed by the instrument's id in `openEffectIds`.
+
 **The master is an ordinary `Track` with `isMaster: true`.** It is always the last item in `tracks`, so code that adds tracks must insert before it. It can't hold regions and has no Solo button.
+
+**Regions are audio or MIDI** (`Region` is `AudioRegion | MidiRegion`, told apart by `kind`). Both have `startTime`, `offset` and `duration` in seconds, so moving, trimming, splitting and the gestures work the same; `offset` is how far into its content a region starts. A MIDI region's notes are in beats from its content start (`startTime` less `offset`), so their pitch, start, length and velocity stay on the grid. Only notes starting inside a region play, and they stop at its end, so a trim hides notes rather than deleting them; a MIDI region's `offset` may go below 0, as it can grow leftwards. A split gives each half the notes that start in it. A region grows (`fitRegionToNotes`) to the next bar line when a note runs or moves past its end, up to the next region. Only audio regions stretch. Note selections use `getNoteKey`, as note ids are only unique within a region.
+
+**Notes are scheduled just ahead, on a voice pool.** `NoteScheduler` hands each instrument the notes due in the next 150 ms, like the metronome, so edits during playback are heard on the next pass, and cuts notes at a loop's end. Instruments play through `VoicePool`, not `Tone.PolySynth`, which holds future notes on a timer and starts them late with no lookahead, and can't take them back. The pool schedules each note on its voice at once, at its exact time, so Stop, seeking, a loop change or a tempo change call `silence`, which cancels queued notes' envelopes and releases the ones sounding. Bounces schedule every note up front, in time order. `NoteScheduler.queue` covers each span in one step and stops: counting a position up to the horizon by adding the remainder can round to no progress at all and spin forever, which froze the app. The piano roll auditions notes through the track's channel (`auditionNote`).
 
 **Scheduling is manual.** Region players are not synced to the Transport. `scheduleVoice` starts each player at an exact audio time, and the Transport serves only as the clock for the playhead. While looping, the Transport keeps counting past the loop's end and `wrapPosition` folds that back into the loop. `queueLoopRepeats` queues each repeat 150 ms ahead on a Tone context timer, which also keeps running in background tabs. The metronome queues its clicks the same way.
 
@@ -106,9 +123,9 @@ Each channel also feeds an analyser after the fader, which drives its meter. Byp
 
 **Stretched audio is rendered before a region uses it.** A region's `stretch` says how many times its original length it plays, and its `audioOffset`, `duration` and `audioDuration` are all measured in the stretched audio, so trimming, splitting and scheduling work unchanged. Tone's `playbackRate` would change the pitch too, and `GrainPlayer` sounds grainy, so `stretchAudio` renders a stretched copy with WSOLA on a worker, always from the original audio, and plain `Tone.Player`s play it. `stretchRegions` awaits `engine.prepareStretch` before changing any region, and `replaceAudio` renders every stretch a project needs before it swaps the song in, so `syncTracks` and bounces always find the buffer (`getRegionBuffer`). Copies, pastes and splits share their region's. Stretched copies stay in memory until the next project, like the originals. The waveform is traced from the original and spread over the stretched length.
 
-**Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click, but never moves or reschedules audio. Anything measured in beats or bars has to take `bpm` as an input.
+**Tempo only moves the grid.** Regions, loops and the playhead are all stored in seconds, and the Transport just counts seconds at its default tempo. Changing the BPM redraws the bars and re-spaces the click and notes, but never moves or reschedules audio. MIDI regions don't follow the tempo yet, so their notes, which are in beats, move inside them. Anything measured in beats or bars has to take `bpm` as an input.
 
-**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region` or `EffectInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and reopening the last project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
+**Projects are single `.daw` files.** Each is a zip of `project.json` plus an `audio` folder with the original files, which `project.json` refers to by relative path. A new field on `Track`, `Region`, `EffectInstance` or `InstrumentInstance` must be added to both `createProjectArchive` and `readProjectArchive`, or it won't survive a save. IDs aren't saved: opening creates fresh ones, because the ID counter restarts on reload. Opening a project calls `engine.replaceAudio`, which tears down every channel and voice, and `syncTracks` rebuilds them. `loadProject` in `useDaw` does this for both File → Open and reopening the last project, and takes an `AbortSignal` so an unmounted load can't swap its audio in after a newer one.
 
 ### Adding to the library
 
@@ -135,6 +152,45 @@ export const Synths = defineLibraryCategory({
 - A sound's `id` is the category's id and its file, so it stays the same across reloads. Keep category ids stable for the same reason.
 - `loadLibrarySound` fetches each sound once and returns it as a `File` named after the sound, so adding it goes through the same `importAudio` path as a local file, the region takes the sound's name, and a saved project keeps the audio under that name. A source other than `public`, such as a server, only needs a different loader.
 - Previews go through `LibraryPreview`, which `DawEngine` owns, and the library reads which sound is playing through `useLibraryPreview` (`useSyncExternalStore`), like the playhead.
+
+### Adding an instrument
+
+Create one file in `lib/daw/instruments/`, then add it to `INSTRUMENTS` in `registry.ts`, with a `category` from `INSTRUMENT_CATEGORIES`. Nothing else is needed: the library, the instrument menus, windows and saving pick it up.
+
+```ts
+export const SquareInstrument = defineInstrument({
+    type: "square",
+    name: "Square",
+    description: "A plain square wave",
+    category: "leads",
+    params: {
+        release: timeParam("Release", 0.02, 2, 0.3),
+    },
+    createProcessor: (values) => {
+        const synth = new VoicePool(
+            Tone.Synth,
+            {
+                oscillator: { type: "square" },
+                envelope: { release: values.release },
+            },
+            -12
+        );
+
+        return createPoolProcessor(synth, [], (next) =>
+            synth.set({ envelope: { release: next.release } })
+        );
+    },
+});
+```
+
+- Params are effect params, shown as a knob grid in the instrument's window and the effects panel.
+- Build it on a `VoicePool` of any monophonic Tone synth class, never `Tone.PolySynth` (see the scheduling note above). Its options are type-checked against the class.
+- Set the pool's volume (its last argument) so its preview peaks around −12 dB, like the others, measured at the preview's output.
+- `preview` lists the notes the library plays; without it, four chords around middle C. Basses share `BASS_PREVIEW`.
+- Guard setters that rebuild things, such as `partials` or a fat oscillator's `spread`, with `createChangeGuard`.
+- A drum is a one-shot, built with `createDrumProcessor` from `drums.ts` on a single Tone synth (or a few, as the snare's noise and body): every note strikes it at its exact time, its length is ignored, and a new hit cuts the last. Pass every synth it strikes, so Stop can cancel their queued hits. Pitched drums (kicks, tom) follow the key, with middle C at their Tune knob (`getDrumFrequency`); the rest sound the same on every key. `createDrumPreview` writes a preview as sixteenth-note steps.
+- Graphs that aren't one chain, such as the Choir Pad's parallel formant filters, pass their output node and extra nodes as `createPoolProcessor`'s last argument.
+- The `type` is saved in projects, so keep it stable. A project with an unknown one opens with the default instrument and a notice.
 
 ### Adding an effect
 
@@ -178,8 +234,9 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Zoom:** pinch on a trackpad (Ctrl+wheel in Chromium and Firefox, gesture events in Safari) to zoom the timeline horizontally, keeping the moment under the pointer in place. From 48 px per second by default it goes up to 480, and out until the whole timeline fills the view (never below 4). Bar numbers and grid lines thin out when they'd crowd. Zoom isn't saved.
 - **Tempo field:** type a value and press Enter, or use Up and Down (Shift for steps of 10). Escape cancels, and out-of-range values move to the nearest limit.
 - **Metronome:** the button or K toggles it, and it can change during playback. It clicks on every beat with a higher click on each downbeat, is off by default, and isn't saved with the project.
-- **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer and the effects panel, as do Cmd+M and Cmd+E. Both start closed. Only one shows at a time: opening one closes the other, and the open one's button or shortcut hides it. The effects panel shows the selected track's channel strip without its effect slots, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. Both are `BOTTOM_PANEL_HEIGHT` (416 px) tall, so switching between them doesn't move the tracks, and both shrink to 288 px before the track lanes drop below 128 px. A shrunk effects panel scrolls its effects.
-- **Library:** the first button beside the File menu, View → Library or Cmd+L shows a panel left of the track headers that runs the full height, beside the mixer too. It starts closed and stays open alongside the bottom panels. Its left column lists categories, its right the chosen category's sounds, each with whichever of its tempo, key and length it has. Clicking a sound plays a preview from its start, replacing any other; its leading button plays or stops it, and a preview stops by itself at the end or when the library closes. Previews go straight to the speakers at −6 dB, like the metronome, so the transport, solo and master don't touch them, and they ignore the song's tempo. The + button adds the sound to the main selected track in the first free spot at or after the playhead, as an import does; it is disabled while the master is selected, and the footer names the track it adds to.
+- **Panels:** the buttons beside the File menu switch the area below the tracks between the mixer, the effects panel and the piano roll, as do Cmd+M, Cmd+E and Cmd+P. All start closed. Only one shows at a time: opening one closes the other, and the open one's button or shortcut hides it. The effects panel shows the selected track's channel strip without its effect slots, then an instrument track's instrument, then that track's effects in chain order, each with bypass and remove. While it shows a track, adding an effect to that track doesn't also open a window. All are `BOTTOM_PANEL_HEIGHT` (416 px) tall, so switching between them doesn't move the tracks, and all shrink to 288 px before the track lanes drop below 128 px. A shrunk effects panel scrolls its effects.
+- **Instrument tracks:** the + in the Tracks header offers Audio Track or Instrument Track. A new instrument track plays the first instrument (Electric Piano), is named after it and starts Blue. There are 27 instruments, all synthesized: Keys (Electric Piano, Synth Piano, Drawbar Organ, Clavinet, FM Bell, Marimba, Vibraphone), Drums (808 Kick, Punch Kick, Snare, Clap, Closed Hat, Open Hat, Tom, Crash, each its own instrument rather than a kit), Bass (Analog, Sub, 808, Reese, Pluck), Leads (Saw, Square), Pads (Warm Pad, String Ensemble, Synth Brass, Choir Pad) and Plucks (Synth Pluck). Kicks and the tom follow the key, with middle C at their Tune knob; the other drums sound the same on every key. Its header shows a piano icon where audio tracks show a waveform. Every instrument track always has an instrument, swapped from the library, the ⋯ menu's Instrument submenu, the channel strip's instrument slot (above Audio FX, as in Logic) or the chevron in its window or effects-panel device. A swap takes the new instrument's defaults, applies to every selected instrument track, keeps an open window open on the new one, and renames a track still named after its old instrument. Clicking the slot opens the instrument's window, with its knobs. While any track is an instrument track, every strip keeps an instrument row and its Audio FX list shows one row fewer, so faders keep their height and line up.
+- **Library:** the first button beside the File menu, View → Library or Cmd+L shows a panel left of the track headers that runs the full height, beside the mixer too. It starts closed and stays open alongside the bottom panels. A Sounds | Instruments switch sits on top, and like Logic's Library it follows the selected track: selecting a track of the other kind switches to the tab that suits it, and the user can still switch by hand. In each tab the left column lists categories, its right the chosen category's items. In Instruments, clicking one plays a few notes with its default sound, through the same preview as sounds; its + loads it onto the main selected instrument track (a check marks the one loaded), or adds a new instrument track playing it when the selection isn't one, as the footer says. In Sounds, the right column lists the chosen category's sounds, each with whichever of its tempo, key and length it has. Clicking a sound plays a preview from its start, replacing any other; its leading button plays or stops it, and a preview stops by itself at the end or when the library closes. Previews go straight to the speakers at −6 dB, like the metronome, so the transport, solo and master don't touch them, and they ignore the song's tempo. The + button adds the sound to the main selected track in the first free spot at or after the playhead, as an import does; it is disabled unless an audio track is selected, and the footer names the track it adds to.
 - **Faders:** −60 to +6 dB, where the bottom is silence. New tracks start at −12 dB and the master at 0 dB.
 - **Pan:** a knob in each sidebar row and channel strip, from L100 to R100 and centred by default. Drag up or down (Shift for fine control), use the arrow keys, or double-click to centre. It is Web Audio's stereo panner, so a stereo track is balanced rather than collapsed. The master has no pan, and pan is saved with the project.
 - **Snapping:** drags snap to beats. Shift gives free placement, for regions, trims, the ruler and loops.
@@ -188,6 +245,14 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Following the playhead:** the timeline pages along with the playhead, like Logic's Catch. Scrolling the playhead out of view stops this, so the song can be explored during playback. It catches up again once the playhead is back in view, or on play, pause, stop or a move of the playhead.
 - **Space** toggles play and pause. **Enter** goes to the start and keeps the current play state.
 - **Loops:** one at a time. Drag on empty strip creates, drag on the loop moves, click on the loop deletes.
+- **MIDI regions:** double-click an empty part of an instrument lane to add an empty region filling what's free of that bar, as in Logic. Double-click a MIDI region to open the piano roll on its track, scrolled to that region and centred on its notes, even when it's already open (`pianoRollRequest`). MIDI regions show their notes as small bars scaled to the pitches they use. They move, copy, trim, split, paste and delete like audio regions, but don't stretch: Option on an edge trims, and their edges keep the trim pointer while Option is held (`TrimHandle`'s `canStretch`).
+- **Piano roll:** shows the main selected instrument track's notes over the whole timeline, at its own zoom (pinch, 160 px per second by default), with a keyboard down the left drawn like a real one, black keys 60% as long as white (press a key to hear it). A white key spans its row and half of each black key's row beside it, all of which lights on hover and plays it, bar numbers and the track's regions along the top (press to move the playhead), and its regions lit on the grid. Selected regions show as on the timeline: outlined in white on the grid, with a light track-colour tint, and a taller, outlined bar in the ruler. Otherwise it asks for an instrument track. It opens on the track's notes, or middle C, and its first region, and follows the main selected region like Logic's: selecting a MIDI region (a single click, also on another track, which the piano roll then shows) scrolls to it and centres on its notes, unless its start is already in view, and follows the playhead during playback exactly as the timeline does (`usePlayheadFollow`): scrolling the playhead out of view stops it until the playhead is back in view or the transport changes.
+    - Double-click empty space to draw a note at the grid line left of the pointer, at the last length resized to (or the snap length), velocity 100. It goes into the region there, or one ending less than a bar before, which grows to hold it (`findNoteRegion`); otherwise a new one-bar region is made for it.
+    - Cmd+C copies the selected notes while the piano roll is open (instead of the selected region), and Cmd+V pastes them at the playhead, keeping their spacing, into the selected instrument track's region there by the same rule as drawing; the pasted notes become the selection. The clipboard holds either notes or a region, whichever was copied last. Selecting a region or a track (other than by pressing one of its controls), or drawing a selection rectangle, clears the selected notes, so copy, paste and delete act on whatever was clicked last. Drawn and pressed notes play through the track.
+    - Press a note to select it, Cmd+click to add or remove it, drag on empty space for a selection rectangle (Cmd adds), Cmd+A for all, Escape for none.
+    - Drag a note to move every selected note in time and pitch, snapped to the grid (Shift for free), each staying after its region's start and before the next region; dragging past its region's end grows the region. Alt-drag copies them, and the copies become the selection. Drag either edge to resize them all by the same amount, never shorter than a 128th note.
+    - Up and Down transpose the selected notes a semitone (Shift for an octave), Left and Right move them by the grid, Q quantizes the selected notes (or all), and Backspace or Delete deletes them, ahead of regions and tracks while the piano roll is open.
+    - The toolbar sets the snap grid (1/4 to 1/32, 1/16 at first, also the length of new notes), the selected notes' velocity (1 to 127, averaged), and has Quantize and Delete. Notes are drawn darker the softer they're played.
 - **Regions:** never overlap on a track. A drag lands in the nearest free spot, a paste that doesn't fit is refused with a notice, and an import goes in the first free spot at or after the playhead.
 - **Importing many files:** File → Import Audio Files… picks any number of files and adds a track for each, above the master in the order picked, named after the file and with its audio at the playhead. The first new track is selected. The tracks appear at once with the importing spinner while the files decode in parallel; one whose file can't be read is removed again, with a notice naming the file (or counting them).
 - **Multi-select regions:** Cmd+click (Ctrl+click elsewhere) a region adds it to the selection or takes it out; the last one added is the main region, which copy and paste use. A plain press on a region among several selected keeps them all for a drag, and selects it alone if released without moving. Dragging one moves every selected region by the same snapped time and the same number of lanes, Alt-drag copies them all (the copies become the selection), and none can reach the master. A lone region still lands in the nearest free spot; a group moves only while every region fits, otherwise it stays where it last fitted. Dragging an edge trims that edge of every selected region by the same snapped amount, each within its own bounds. Backspace or Delete removes them all, without asking.
@@ -196,8 +261,8 @@ These were decided with the user. Keep them unless asked otherwise.
 - **Stretching:** as in Logic, Option-dragging (Alt elsewhere) either edge of a region squashes or prolongs its audio to the new length, keeping its pitch, while the other edge stays put. While Option is held, region edges show a `col-resize` pointer instead of `ew-resize`. The dragged edge snaps to beats (Shift for free), every selected region stretches by the same edge shift, and each stops at half or double its original length (`MIN_STRETCH`, `MAX_STRETCH`), 0.25 s, and its neighbours. The new size stays on screen while the audio renders, then the region changes. A stretched region shows its length against the original, such as "108.0%", in its name bar, and plain trims, splits, copies and saves keep its stretch. So a 108 BPM loop fits a 100 BPM song by Option-dragging its end to the matching bar. Cmd+C and Cmd+V paste into the selected track at the playhead. Cmd+X splits every selected region the playhead crosses into two pieces that play exactly as before, and selects the right pieces; selected regions it doesn't cross stay whole and are deselected. A split can cut anywhere, so pieces line up with the grid exactly; each piece only needs 10 ms (`MIN_SPLIT_DURATION`), room for its fade in and out. Trims keep their 0.25 s minimum. A notice explains a refused split, or names how many regions were too close to their edge when others split.
 - **Track names:** double-click a name in the sidebar or a channel strip to edit it in place (a single click only selects the track), styled like the text. Enter or clicking away saves, Escape cancels, and an empty name keeps the old one. The master can't be renamed.
 - **Deleting tracks:** with a track selected and no region, Backspace or Delete removes it, its regions and its effects. A track with regions asks first in a dialog styled like Bounce, where Delete has focus, so Enter confirms and Escape cancels. An empty track goes at once. The track below then takes the selection, or the one above. The master can't be deleted.
-- **Track menu:** the ⋯ button on each track header (not the master) offers Import Audio File…, Duplicate Track, Track Color and Delete Track. Track Color opens on hover beside the menu and lists the eight palette colours by name with a swatch; the track's current one is checked (none, for a colour an opened project brought in), and picking one recolours the track everywhere, is saved with the project and closes the menu. Duplicate adds "<name> copy" right below, selected, with the same colour, fader, pan, mute, solo and independent copies of its effects, but no regions. Delete Track works exactly like Backspace, through `requestTrackRemoval`.
-- **Menus:** File, Edit and View sit together in one tray. Edit offers Copy, Paste, Delete and Split at Playhead through the same actions as their shortcuts (`copySelectedRegion`, `pasteAtPlayhead`, `deleteSelection`, `splitSelectedRegion`), greyed out when they can't apply. View toggles the mixer and effects panel and closes on choice.
+- **Track menu:** the ⋯ button on each track header (not the master) offers Import Audio File… (Instrument, on an instrument track), Duplicate Track, Track Color and Delete Track. Track Color opens on hover beside the menu and lists the eight palette colours by name with a swatch; the track's current one is checked (none, for a colour an opened project brought in), and picking one recolours the track everywhere, is saved with the project and closes the menu. Duplicate adds "<name> copy" right below, selected, with the same colour, fader, pan, mute, solo and independent copies of its effects and instrument, but no regions. Delete Track works exactly like Backspace, through `requestTrackRemoval`.
+- **Menus:** File, Edit and View sit together in one tray. Edit offers Copy, Paste, Delete and Split at Playhead through the same actions as their shortcuts (`copySelection`, `pasteAtPlayhead`, `deleteSelection`, `splitSelectedRegion`), greyed out when they can't apply. View toggles the mixer and effects panel and closes on choice.
 - **Track keys:** with a track selected, M toggles mute and S toggles solo, as in Logic, for every selected track. The master has no solo.
 - **Reordering tracks:** drag a track header in the sidebar up or down, or a channel strip in the mixer sideways, by its name or empty space (controls keep their own gestures). A violet line shows where it lands, near the ends the list scrolls, and Escape cancels. The lanes, mixer and sidebar follow one order, and the master stays last.
 - **Reordering effects:** in the effects panel, drag an effect by its title bar (the bypass and remove buttons keep their clicks) to change its place in the chain, with the same violet line, edge scrolling and Escape as tracks. The mixer's slots show the same order, and a drop in place changes nothing.
@@ -216,6 +281,7 @@ These were decided with the user. Keep them unless asked otherwise.
     - a file that was moved, deleted or can't be read starts a new, empty project, with a notice naming the file;
     - "new", or nothing remembered (the first visit, or a browser without file handles, such as Firefox or Safari), starts a new, empty project;
     - anything else that stops the last project loading also starts a new one. The app ships no demo project.
+    - neither check before loading may hang the app: if recalling the last project takes over 3 s (`STARTUP_CHECK_TIMEOUT`) it starts a new one, and if checking access to its file does, the Reopen dialog asks.
 - **While starting** the song is just the master. Only if even a new project can't start does the status show an error. Unsaved changes are still lost on reload; only the file is reopened.
 - **Unsaved changes:** File → New and Open ask first in a dialog styled like the others: Save (focused, so Enter saves), Cancel (Escape) and Don't Save on the left, as on macOS. Save carries on once the file is written; cancelling its picker keeps the question open. Open asks after picking, since the file picker must open straight from the click. Never use `window.confirm` or `alert`.
 - **New** (File → New, no shortcut, as browsers keep Cmd+N) starts "Untitled" with one empty Track 1, selected, and the master, at 120 BPM with no loop, no file handle and no unsaved changes.
@@ -247,7 +313,7 @@ Each of these caused or would cause a real bug here.
 
 Measure the audio rather than trusting the UI: drive the real app in a browser and feed it known test tones.
 
-- Log `AudioBufferSourceNode.prototype.start` to check what gets scheduled, when and at which offset.
+- Log `AudioBufferSourceNode.prototype.start` to check what gets scheduled, when and at which offset. For notes, log `OscillatorNode.prototype.start`: each voice starts its oscillators at the note's exact time (two per note for FM instruments).
 - Read levels from the meters: each `[data-slot=level-meter-fill]` exposes its level through its `clip-path`.
 - Pure tones through an Equalizer show exact frequencies on its spectrum.
 
@@ -259,6 +325,8 @@ When testing from an automated browser pane:
 - Analysers attached from outside the app stop receiving audio once the graph goes idle. Attach a new one for each playback.
 - Open effect windows sit above the timeline and can intercept clicks aimed at regions.
 - The console keeps old hot-reload errors, so collect errors with your own listener after reloading.
+- `usePlayheadFollow` only moves a view when the playhead or the transport changes, never when the view appears, or it would undo the piano roll's scroll to the selected region.
+- `next.config.ts` turns off `experimental.reactDebugChannel`: with it, a fresh tab whose first hot-reload connection drops while opening never hydrates and stays on "Loading audio…" with dead buttons. Closing that connection before it opens reproduces it.
 - Native file pickers can't be driven. Stub `window.showSaveFilePicker` and `window.showOpenFilePicker` to capture and supply `.daw` blobs, or set them to `undefined` to test the download fallback.
 
 ## Visual identity
@@ -285,4 +353,4 @@ Nocturne is dark only: `app/layout.tsx` puts `.dark` on the root and there is no
 
 ## Not built yet
 
-Dragging sounds from the library onto the timeline, searching the library, autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo automatically, count-in, tempo automation, vertical zoom (track height), recording, automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.
+MIDI regions following the tempo, editing velocity per note in a lane, MIDI import and export, playing instruments live from a keyboard, recording, dragging sounds from the library onto the timeline, searching the library, autosave (unsaved work is lost on reload), undo, stretching audio to follow the tempo automatically, count-in, tempo automation, vertical zoom (track height), automation, resizing a loop by its edges, tempo-synced delay, and a compressor gain-reduction meter.

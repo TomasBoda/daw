@@ -3,6 +3,7 @@ import { formatStretch } from "@/lib/daw/format";
 import { isTrackSilenced, type Region, type Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { ComponentProps, CSSProperties } from "react";
+import { RegionNotes } from "./RegionNotes";
 import { RegionWaveform } from "./RegionWaveform";
 import { usePixelsPerSecond } from "./ScaleContext";
 
@@ -14,7 +15,10 @@ interface RegionBlockProps extends ComponentProps<"div"> {
     laneOffset: number;
 }
 
-/** How a region looks: its name bar over its waveform, in the track colour. */
+/**
+ * How a region looks: its name bar over its waveform, or its notes, in the
+ * track colour.
+ */
 export const RegionBlock = ({
     region,
     track,
@@ -47,7 +51,7 @@ export const RegionBlock = ({
             <div className="flex h-4.25 items-center gap-1.5 bg-(--region) px-1.5 text-[11px] leading-none font-semibold text-black/75">
                 <span className="min-w-0 truncate">{region.name}</span>
 
-                {region.stretch !== 1 && (
+                {region.kind === "audio" && region.stretch !== 1 && (
                     <span
                         className="shrink-0 font-mono text-[10px] font-medium text-black/55"
                         title={`Stretched to ${formatStretch(region.stretch)} of its original length`}
@@ -56,7 +60,11 @@ export const RegionBlock = ({
                     </span>
                 )}
             </div>
-            <RegionWaveform region={region} volume={track.volume} />
+            {region.kind === "audio" ? (
+                <RegionWaveform region={region} volume={track.volume} />
+            ) : (
+                <RegionNotes region={region} />
+            )}
             {children}
         </div>
     );

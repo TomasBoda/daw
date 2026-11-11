@@ -23,7 +23,7 @@ export const LibrarySoundRow = ({
     const daw = useDaw();
     const preview = useLibraryPreview();
 
-    const status = preview?.soundId === sound.id ? preview.status : null;
+    const status = preview?.id === sound.id ? preview.status : null;
     const details = formatSoundDetails(sound);
 
     return (

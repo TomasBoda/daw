@@ -19,11 +19,37 @@ import {
     Ellipsis,
     LoaderCircle,
     Palette,
+    Piano,
     Trash2,
     Upload,
 } from "lucide-react";
 import { ChangeEvent, useRef } from "react";
+import { InstrumentRadioItems } from "../InstrumentView/InstrumentRadioItems";
 import type { TrackControlProps } from "./types";
+
+/** Opens on hover beside the menu, like Track Color, to swap the instrument. */
+const TrackInstrumentMenu = ({ track }: TrackControlProps) => {
+    const { setTrackInstrument } = useDaw();
+
+    if (!track.instrument) {
+        return null;
+    }
+
+    return (
+        <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+                <Piano />
+                Instrument
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-44">
+                <InstrumentRadioItems
+                    value={track.instrument.type}
+                    onChange={(type) => setTrackInstrument(track.id, type)}
+                />
+            </DropdownMenuSubContent>
+        </DropdownMenuSub>
+    );
+};
 
 /**
  * Opens on hover beside the menu, listing the palette new tracks take their
@@ -66,7 +92,10 @@ const TrackColorMenu = ({ track }: TrackControlProps) => {
     );
 };
 
-/** The track's ⋯ menu: importing audio, duplicating, colour and deleting. */
+/**
+ * The track's ⋯ menu: importing audio (or the instrument, on an instrument
+ * track), duplicating, colour and deleting.
+ */
 export const TrackMenu = ({ track }: TrackControlProps) => {
     const { importAudio, duplicateTrack, requestTrackRemoval } = useDaw();
     // Outside the menu, so it still exists after the menu closes.
@@ -114,13 +143,17 @@ export const TrackMenu = ({ track }: TrackControlProps) => {
                     )}
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuItem
-                        disabled={track.isImporting}
-                        onClick={() => inputRef.current?.click()}
-                    >
-                        <Upload />
-                        Import Audio File…
-                    </DropdownMenuItem>
+                    {track.kind === "audio" ? (
+                        <DropdownMenuItem
+                            disabled={track.isImporting}
+                            onClick={() => inputRef.current?.click()}
+                        >
+                            <Upload />
+                            Import Audio File…
+                        </DropdownMenuItem>
+                    ) : (
+                        <TrackInstrumentMenu track={track} />
+                    )}
                     <DropdownMenuItem onClick={() => duplicateTrack(track.id)}>
                         <CopyPlus />
                         Duplicate Track

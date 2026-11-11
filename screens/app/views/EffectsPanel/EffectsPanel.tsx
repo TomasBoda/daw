@@ -6,11 +6,15 @@ import { useRef } from "react";
 import { ChannelStrip } from "../ChannelStrip/ChannelStrip";
 import { EffectMenu } from "../EffectView/EffectMenu";
 import { EffectDevice } from "./EffectDevice";
+import { InstrumentDevice } from "./InstrumentDevice";
 
 /** The list's gap-2, which the drop line sits in the middle of. */
 const DEVICE_GAP = 8;
 
-/** Every effect of the selected track side by side, in chain order. */
+/**
+ * The selected track's instrument, if it has one, then every effect side by
+ * side, in chain order.
+ */
 export const EffectsPanel = () => {
     const { tracks, selectedTrackId, addEffect, moveEffect } = useDaw();
     const track = tracks.find(({ id }) => id === selectedTrackId);
@@ -74,6 +78,8 @@ export const EffectsPanel = () => {
                     ref={listRef}
                     className="relative flex min-w-0 flex-1 gap-2 overflow-auto p-2"
                 >
+                    {track.instrument && <InstrumentDevice track={track} />}
+
                     {track.effects.map((effect) => (
                         <EffectDevice
                             key={effect.id}

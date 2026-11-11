@@ -1,27 +1,49 @@
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
 import { useTrackDrag } from "@/hooks/useTrackDrag";
 import { TRACK_HEIGHT } from "@/lib/constants";
-import { Plus } from "lucide-react";
+import { AudioLines, Piano, Plus } from "lucide-react";
 import { RefObject, useEffect, useRef } from "react";
 import { SidebarTrack } from "./SidebarTrack";
 
 /** The header's h-11.5. */
 const HEADER_HEIGHT = 46;
 
-const AddTrackButton = () => {
-    const daw = useDaw();
+/** Asks which kind of track to add, as Logic's New Tracks dialog does. */
+const AddTrackMenu = () => {
+    const { addTrack } = useDaw();
 
     return (
-        <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Add track"
-            title="Add track"
-            onClick={daw.addTrack}
-        >
-            <Plus />
-        </Button>
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                render={
+                    <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Add track"
+                        title="Add track"
+                    />
+                }
+            >
+                <Plus />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => addTrack("audio")}>
+                    <AudioLines />
+                    Audio Track
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => addTrack("instrument")}>
+                    <Piano />
+                    Instrument Track
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 };
 
@@ -70,7 +92,7 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
                     </span>
                 </span>
 
-                <AddTrackButton />
+                <AddTrackMenu />
             </div>
 
             {daw.tracks.map((track, index) => (

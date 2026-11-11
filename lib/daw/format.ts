@@ -89,6 +89,30 @@ export const formatCount = (count: number, noun: string) =>
 export const formatStretch = (stretch: number) =>
     `${(stretch * 100).toFixed(1)}%`;
 
+// Notes
+
+const PITCH_NAMES = [
+    "C",
+    "C♯",
+    "D",
+    "D♯",
+    "E",
+    "F",
+    "F♯",
+    "G",
+    "G♯",
+    "A",
+    "A♯",
+    "B",
+];
+
+/** A MIDI note's name, with middle C (60) as "C4". */
+export const formatPitch = (pitch: number) =>
+    `${PITCH_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
+
+/** A note length in beats as a fraction of a whole note: 0.25 is "1/16". */
+export const formatNoteLength = (beats: number) => `1/${Math.round(4 / beats)}`;
+
 // Library
 
 /** "108 BPM · E minor · 4 bars", or whichever parts a sound has. */

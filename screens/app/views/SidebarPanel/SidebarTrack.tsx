@@ -7,6 +7,7 @@ import { CSSProperties, PointerEvent, RefObject } from "react";
 import { LevelMeter } from "../TrackControls/LevelMeter";
 import { MuteSoloButtons } from "../TrackControls/MuteSoloButtons";
 import { PanKnob } from "../TrackControls/PanKnob";
+import { TrackKindIcon } from "../TrackControls/TrackKindIcon";
 import { TrackMenu } from "../TrackControls/TrackMenu";
 import { TrackName } from "../TrackControls/TrackName";
 import { VolumeSlider } from "../TrackControls/VolumeSlider";
@@ -59,6 +60,8 @@ export const SidebarTrack = ({
                 <span className="w-3.5 shrink-0 font-mono text-[10px] text-faint-foreground">
                     {track.isMaster ? "" : index + 1}
                 </span>
+
+                <TrackKindIcon track={track} className="-mr-0.5" />
 
                 <TrackName
                     track={track}

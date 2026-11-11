@@ -1,5 +1,9 @@
 import { useDaw } from "@/hooks/useDaw";
-import { DEFAULT_PIXELS_PER_SECOND, SIDEBAR_WIDTH } from "@/lib/constants";
+import {
+    DEFAULT_PIXELS_PER_SECOND,
+    SIDEBAR_WIDTH,
+    TRACK_HEIGHT,
+} from "@/lib/constants";
 import { clampPixelsPerSecond } from "@/lib/daw/timeline";
 import { cn } from "@/lib/utils";
 import {
@@ -31,7 +35,14 @@ interface TracksPanelProps {
 
 /** Its loop strip and ruler stick to the top of the shared scroll container. */
 export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
-    const { tracks, timelineSeconds, bpm, loop, selectedTrackIds } = useDaw();
+    const {
+        tracks,
+        timelineSeconds,
+        bpm,
+        loop,
+        selectedTrackIds,
+        addMidiRegion,
+    } = useDaw();
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
         DEFAULT_PIXELS_PER_SECOND
     );
@@ -161,6 +172,27 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                         className="group/lanes relative flex-1 touch-none bg-background select-none"
                         style={getGridStyle(bpm, pixelsPerSecond)}
                         {...marqueeHandlers}
+                        // As in Logic, double-clicking an empty part of an
+                        // instrument lane adds a MIDI region. The selection
+                        // rectangle captures the pointer, so the lanes get
+                        // the double-click and work out which lane it was.
+                        onDoubleClick={(event) => {
+                            const { left, top } =
+                                event.currentTarget.getBoundingClientRect();
+                            const track =
+                                tracks[
+                                    Math.floor(
+                                        (event.clientY - top) / TRACK_HEIGHT
+                                    )
+                                ];
+
+                            if (track?.kind === "instrument") {
+                                addMidiRegion(
+                                    track.id,
+                                    (event.clientX - left) / pixelsPerSecond
+                                );
+                            }
+                        }}
                     >
                         {loop && (
                             <div

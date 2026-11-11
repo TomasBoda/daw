@@ -7,11 +7,13 @@ import {
     trimRegionEnd,
     trimRegionStart,
 } from "@/lib/daw/regions";
-import type {
-    Region,
-    RegionRange,
-    StretchRange,
-    Track,
+import {
+    canHoldRegions,
+    type AudioRegion,
+    type Region,
+    type RegionRange,
+    type StretchRange,
+    type Track,
 } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
 import { PointerEvent, useRef } from "react";
@@ -49,13 +51,13 @@ interface Press {
     selectsAloneOnClick: boolean;
 }
 
-const getRange = ({ startTime, audioOffset, duration }: Region) => ({
+const getRange = ({ startTime, offset, duration }: Region) => ({
     startTime,
-    audioOffset,
+    offset,
     duration,
 });
 
-const getStretchRange = (region: Region): StretchRange => ({
+const getStretchRange = (region: AudioRegion): StretchRange => ({
     ...getRange(region),
     audioDuration: region.audioDuration,
     stretch: region.stretch,
@@ -63,8 +65,9 @@ const getStretchRange = (region: Region): StretchRange => ({
 
 /**
  * A region on its lane: drag to move, Alt-drag to copy, edges to trim, Alt on
- * an edge to stretch, and Cmd+click to add it to the selection or take it
- * out. Selected regions move, copy, trim and stretch together.
+ * an edge to stretch audio, Cmd+click to add it to the selection or take it
+ * out, and double-click a MIDI region to open the piano roll. Selected
+ * regions move, copy, trim and stretch together.
  */
 export const RegionClip = ({ track, region }: RegionClipProps) => {
     const {
@@ -76,6 +79,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         trimRegions,
         stretchRegions,
         selectRegion,
+        openPianoRoll,
     } = useDaw();
     const { gesture, setGesture } = useRegionGesture();
     const snap = useSnap();
@@ -90,7 +94,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
             ? ownGesture
             : null;
     const shownRegion = resize
-        ? { ...region, ...resize.ranges.get(region.id) }
+        ? ({ ...region, ...resize.ranges.get(region.id) } as Region)
         : region;
     const trackIndex = tracks.indexOf(track);
     const dragTrack = move
@@ -155,16 +159,19 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         const edge = (event.target as HTMLElement).dataset.trimEdge as
             TrimEdge | undefined;
 
-        if (edge && event.altKey) {
+        const placed = locate(regionIds);
+        const audioRegions = placed.flatMap(({ region: each }) =>
+            each.kind === "audio" ? [each] : []
+        );
+
+        // Only audio stretches. With MIDI among them, Option trims as usual.
+        if (edge && event.altKey && audioRegions.length === placed.length) {
             setGesture({
                 kind: "stretch",
                 regionIds,
                 edge,
                 ranges: new Map(
-                    locate(regionIds).map((placed) => [
-                        placed.region.id,
-                        getStretchRange(placed.region),
-                    ])
+                    audioRegions.map((each) => [each.id, getStretchRange(each)])
                 ),
             });
 
@@ -254,17 +261,23 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         const shift = getEdgeShift(event, edge, deltaSeconds);
 
         return new Map<string, StretchRange>(
-            locate(regionIds).map(({ region: each, track: owner }) => [
-                each.id,
-                stretchRegionEdge(
-                    each,
-                    owner.regions.filter(({ id }) => id !== each.id),
-                    edge,
-                    edge === "start"
-                        ? each.startTime + shift
-                        : each.startTime + each.duration + shift
-                ),
-            ])
+            locate(regionIds)
+                .flatMap(({ region: each, track: owner }) =>
+                    each.kind === "audio"
+                        ? [{ region: each, track: owner }]
+                        : []
+                )
+                .map(({ region: each, track: owner }) => [
+                    each.id,
+                    stretchRegionEdge(
+                        each,
+                        owner.regions.filter(({ id }) => id !== each.id),
+                        edge,
+                        edge === "start"
+                            ? each.startTime + shift
+                            : each.startTime + each.duration + shift
+                    ),
+                ])
         );
     };
 
@@ -294,6 +307,12 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
                 lastLane
             );
             const targetTrack = tracks[targetIndex];
+
+            // Regions keep to their own kind of track.
+            if (!canHoldRegions(targetTrack, tracks[trackIndex].kind)) {
+                return null;
+            }
+
             const nearestStart = findNearestFreeStart(
                 isCopy
                     ? targetTrack.regions
@@ -327,14 +346,19 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
             timelineSeconds - latestEnd
         );
         const moving = new Set(placed.map(({ region: each }) => each.id));
-        const fits = placed.every(({ region: each, trackIndex: index }) =>
-            isRangeFree(
-                tracks[index + deltaLanes].regions.filter(
-                    ({ id }) => isCopy || !moving.has(id)
-                ),
-                each.startTime + deltaSeconds,
-                each.duration
-            )
+        const fits = placed.every(
+            ({ region: each, trackIndex: index }) =>
+                canHoldRegions(
+                    tracks[index + deltaLanes],
+                    tracks[index].kind
+                ) &&
+                isRangeFree(
+                    tracks[index + deltaLanes].regions.filter(
+                        ({ id }) => isCopy || !moving.has(id)
+                    ),
+                    each.startTime + deltaSeconds,
+                    each.duration
+                )
         );
 
         return fits ? { deltaSeconds, deltaLanes } : null;
@@ -417,6 +441,7 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
         if (gesture.kind === "stretch") {
             const hasChanged = locate(gesture.regionIds).some(
                 ({ region: each }) =>
+                    each.kind === "audio" &&
                     gesture.ranges.get(each.id)?.stretch !== each.stretch
             );
 
@@ -490,9 +515,17 @@ export const RegionClip = ({ track, region }: RegionClipProps) => {
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerCancel}
+                onDoubleClick={(event) => {
+                    // Otherwise the lane would add a region underneath.
+                    event.stopPropagation();
+
+                    if (region.kind === "midi") {
+                        openPianoRoll(track.id, region.id);
+                    }
+                }}
             >
-                <TrimHandle edge="start" />
-                <TrimHandle edge="end" />
+                <TrimHandle edge="start" canStretch={region.kind === "audio"} />
+                <TrimHandle edge="end" canStretch={region.kind === "audio"} />
             </RegionBlock>
 
             {isCopying && hasLeftOrigin && (

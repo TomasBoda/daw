@@ -6,6 +6,7 @@ import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows/EffectWindows";
 import { LibraryPanel } from "./views/LibraryPanel/LibraryPanel";
 import { MixerPanel } from "./views/MixerPanel";
+import { PianoRollPanel } from "./views/PianoRollPanel/PianoRollPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
 import { ReopenProjectDialog } from "./views/ReopenProjectDialog";
 import { SavingDialog } from "./views/SavingDialog";
@@ -41,6 +42,7 @@ export const AppScreen = () => {
 
                         {daw.isMixerOpen && <MixerPanel />}
                         {daw.isEffectsPanelOpen && <EffectsPanel />}
+                        {daw.isPianoRollOpen && <PianoRollPanel />}
                     </div>
                 </div>
             </div>

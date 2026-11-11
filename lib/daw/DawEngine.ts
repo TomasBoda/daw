@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import {
+    DEFAULT_BPM,
     MASTER_TRACK_ID,
     MIN_VOLUME_DB,
     QUEUE_AHEAD_SECONDS,
@@ -7,12 +8,26 @@ import {
 } from "../constants";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
+import type {
+    InstrumentDefinition,
+    InstrumentProcessor,
+} from "./instruments/instrument";
+import { getInstrumentDefinition } from "./instruments/registry";
 import { renderSong } from "./bounce";
 import { LibraryPreview } from "./library/preview";
 import { Metronome } from "./metronome";
+import { DEFAULT_VELOCITY } from "./midi";
+import { NoteScheduler, type NoteSource } from "./noteScheduler";
 import { stretchAudio } from "./stretch/stretchAudio";
 import type { Loop } from "./timeline";
-import type { EffectInstance, Region, RegionRange, Track } from "./tracks";
+import type {
+    AudioRegion,
+    EffectInstance,
+    InstrumentInstance,
+    MidiRegion,
+    RegionRange,
+    Track,
+} from "./tracks";
 import { createWaveform } from "./waveform";
 
 export type TransportState = "stopped" | "playing" | "paused";
@@ -27,9 +42,22 @@ interface ActiveEffect {
     values: EffectInstance["values"];
 }
 
-/** A track's signal path: regions -> input -> effects -> channel (fader). */
+interface ActiveInstrument {
+    id: string;
+    processor: InstrumentProcessor;
+    values: InstrumentInstance["values"];
+}
+
+/**
+ * A track's signal path: regions, or the instrument -> input -> effects ->
+ * channel (fader).
+ */
 interface TrackChannel {
     input: Tone.Gain;
+    /** An instrument track's instrument, feeding `input`. */
+    instrument: ActiveInstrument | null;
+    /** An instrument track's regions, which the note scheduler reads. */
+    midiRegions: MidiRegion[];
     effects: Map<string, ActiveEffect>;
     /** The non-bypassed effects as currently wired, in order. */
     wiredChain: string;
@@ -56,7 +84,7 @@ interface RegionVoice extends RegionRange {
     bufferKey: string;
 }
 
-type StretchedAudio = Pick<Region, "audioId" | "stretch">;
+type StretchedAudio = Pick<AudioRegion, "audioId" | "stretch">;
 
 const getStretchKey = ({ audioId, stretch }: StretchedAudio) =>
     `${audioId}@${stretch}`;
@@ -70,6 +98,9 @@ const VOLUME_RAMP = 0.02;
 const METER_SAMPLES = 1024;
 const METER_FALL_DB_PER_SECOND = 30;
 const QUEUE_INTERVAL = 0.025;
+/** How long a note plays when the piano roll auditions it. */
+const AUDITION_SECONDS = 0.3;
+const AUDITION_DELAY = 0.01;
 
 /**
  * Owns all Tone.js objects: one channel and effect chain per track, and one
@@ -106,6 +137,9 @@ export class DawEngine {
     private queuedLoopStart: number | null = null;
     private queueTimer: number | null = null;
     private metronome = new Metronome();
+    private notes = new NoteScheduler();
+    /** Notes are placed in beats, so playing them needs the tempo. */
+    private bpm = DEFAULT_BPM;
     /** Survives `unload`, as a preview has nothing to do with the song. */
     private preview = new LibraryPreview();
     private transportState: TransportState = "stopped";
@@ -211,12 +245,15 @@ export class DawEngine {
         this.haltTransport();
         this.regionVoices.forEach(({ player }) => player.dispose());
         this.regionVoices.clear();
-        this.channels.forEach(({ input, effects, channel, meter }) => {
-            effects.forEach(({ processor }) => processor.dispose());
-            input.dispose();
-            channel.dispose();
-            meter.dispose();
-        });
+        this.channels.forEach(
+            ({ input, instrument, effects, channel, meter }) => {
+                instrument?.processor.dispose();
+                effects.forEach(({ processor }) => processor.dispose());
+                input.dispose();
+                channel.dispose();
+                meter.dispose();
+            }
+        );
         this.channels.clear();
         this.metronome.dispose();
         this.buffers.clear();
@@ -260,10 +297,17 @@ export class DawEngine {
                 }
             }
 
+            this.syncInstrument(trackChannel, track.instrument);
             this.syncEffects(trackChannel, track.effects);
 
+            trackChannel.midiRegions = [];
+
             for (const region of track.regions) {
-                this.syncRegion(region, track.id, trackChannel.input);
+                if (region.kind === "audio") {
+                    this.syncRegion(region, track.id, trackChannel.input);
+                } else {
+                    trackChannel.midiRegions.push(region);
+                }
             }
         }
 
@@ -289,6 +333,7 @@ export class DawEngine {
         transport.seconds = position;
         this.armLoop(position, now);
         this.metronome.arm(position, now);
+        this.rearmNotes(position, now);
         this.regionVoices.forEach((voice) => {
             this.scheduleVoice(
                 voice,
@@ -299,19 +344,39 @@ export class DawEngine {
     }
 
     /**
-     * Only the click needs to know the tempo. Regions are placed in seconds and
-     * the Transport just counts seconds, so the audio carries on unchanged.
+     * Only the click and notes need to know the tempo. Regions are placed in
+     * seconds and the Transport just counts seconds, so audio carries on
+     * unchanged.
      */
     setBpm(bpm: number) {
         this.metronome.setBpm(bpm);
+        this.bpm = bpm;
 
         if (this.transportState === "playing") {
-            this.metronome.arm(
-                this.wrapPosition(Tone.getTransport().seconds),
-                Tone.now()
-            );
+            const position = this.wrapPosition(Tone.getTransport().seconds);
+            const now = Tone.now();
+
+            this.metronome.arm(position, now);
+            this.rearmNotes(position, now);
         }
     }
+
+    /**
+     * Plays one note on a track's instrument through its channel, as the
+     * piano roll does when a note is drawn or picked.
+     */
+    auditionNote = async (trackId: string, pitch: number) => {
+        await Tone.start();
+
+        const processor = this.channels.get(trackId)?.instrument?.processor;
+
+        processor?.play(
+            pitch,
+            Tone.now() + AUDITION_DELAY,
+            AUDITION_SECONDS,
+            DEFAULT_VELOCITY
+        );
+    };
 
     setMetronomeEnabled(isEnabled: boolean) {
         this.metronome.setEnabled(isEnabled);
@@ -408,6 +473,10 @@ export class DawEngine {
     previewSound = (soundId: string, loadFile: () => Promise<File>) =>
         this.preview.play(soundId, loadFile);
 
+    /** Plays an instrument's preview notes, replacing any other preview. */
+    previewInstrument = (definition: InstrumentDefinition) =>
+        this.preview.playInstrument(definition);
+
     stopPreview = this.preview.stop;
     subscribePreview = this.preview.subscribe;
     getPreview = this.preview.getState;
@@ -415,8 +484,14 @@ export class DawEngine {
     getAudioFile = (audioId: string) => this.audioFiles.get(audioId);
 
     /** Renders part of the song as heard, faster than real time. */
-    bounce = (tracks: Track[], options: Parameters<typeof renderSong>[2]) =>
-        renderSong(tracks, this.getRegionBuffer, options);
+    bounce = (
+        tracks: Track[],
+        options: Omit<Parameters<typeof renderSong>[2], "bpm">
+    ) =>
+        renderSong(tracks, this.getRegionBuffer, {
+            ...options,
+            bpm: this.bpm,
+        });
 
     /** The rate audio is decoded and played at, and bounces default to. */
     getSampleRate = () => Tone.getContext().sampleRate;
@@ -509,6 +584,8 @@ export class DawEngine {
 
         const trackChannel: TrackChannel = {
             input: new Tone.Gain().connect(channel),
+            instrument: null,
+            midiRegions: [],
             effects: new Map(),
             wiredChain: "",
             channel,
@@ -522,6 +599,39 @@ export class DawEngine {
         this.channels.set(trackId, trackChannel);
 
         return trackChannel;
+    }
+
+    /** Builds, updates or swaps the instrument feeding the track's input. */
+    private syncInstrument(
+        trackChannel: TrackChannel,
+        instrument: InstrumentInstance | null
+    ) {
+        const active = trackChannel.instrument;
+
+        if (active && active.id !== instrument?.id) {
+            active.processor.dispose();
+            trackChannel.instrument = null;
+        }
+
+        if (!instrument) {
+            return;
+        }
+
+        if (!trackChannel.instrument) {
+            const processor = getInstrumentDefinition(
+                instrument.type
+            ).createProcessor(instrument.values);
+
+            processor.output.connect(trackChannel.input);
+            trackChannel.instrument = {
+                id: instrument.id,
+                processor,
+                values: instrument.values,
+            };
+        } else if (trackChannel.instrument.values !== instrument.values) {
+            trackChannel.instrument.processor.update(instrument.values);
+            trackChannel.instrument.values = instrument.values;
+        }
     }
 
     private syncEffects(trackChannel: TrackChannel, effects: EffectInstance[]) {
@@ -580,7 +690,7 @@ export class DawEngine {
     }
 
     private syncRegion(
-        region: Region,
+        region: AudioRegion,
         trackId: string,
         destination: Tone.ToneAudioNode
     ) {
@@ -602,7 +712,7 @@ export class DawEngine {
                 trackId,
                 bufferKey,
                 startTime: region.startTime,
-                audioOffset: region.audioOffset,
+                offset: region.offset,
                 duration: region.duration,
             };
             this.regionVoices.set(region.id, voice);
@@ -627,11 +737,11 @@ export class DawEngine {
         if (
             isRestretched ||
             voice.startTime !== region.startTime ||
-            voice.audioOffset !== region.audioOffset ||
+            voice.offset !== region.offset ||
             voice.duration !== region.duration
         ) {
             voice.startTime = region.startTime;
-            voice.audioOffset = region.audioOffset;
+            voice.offset = region.offset;
             voice.duration = region.duration;
             this.rescheduleVoice(voice);
         }
@@ -646,6 +756,7 @@ export class DawEngine {
                 return;
             }
 
+            trackChannel.instrument?.processor.dispose();
             trackChannel.effects.forEach(({ processor }) =>
                 processor.dispose()
             );
@@ -685,6 +796,8 @@ export class DawEngine {
         this.armLoop(position, startAt);
         this.metronome.arm(position, startAt);
         this.metronome.queue(this.activeLoop);
+        this.notes.arm(position, startAt);
+        this.queueNotes();
         this.regionVoices.forEach((voice) => {
             this.scheduleVoice(voice, startAt, position);
         });
@@ -705,6 +818,7 @@ export class DawEngine {
         transport.seconds = position;
         this.regionVoices.forEach(({ player }) => player.stop());
         this.metronome.cancelUpcoming();
+        this.silenceInstruments();
         this.activeLoop = null;
         this.queuedLoopStart = null;
 
@@ -730,9 +844,45 @@ export class DawEngine {
         }
     }
 
+    /**
+     * Restarts the notes from `position` at audio time `now`, without
+     * stopping. Notes already handed over can't be reworked, so they stop.
+     */
+    private rearmNotes(position: number, now: number) {
+        this.silenceInstruments();
+        this.notes.arm(
+            this.wrapPosition(position + START_DELAY),
+            now + START_DELAY
+        );
+        this.queueNotes();
+    }
+
+    private silenceInstruments() {
+        const now = Tone.now();
+
+        this.channels.forEach(({ instrument }) =>
+            instrument?.processor.silence(now)
+        );
+    }
+
+    private queueNotes() {
+        const sources: NoteSource[] = [];
+
+        this.channels.forEach(({ instrument, midiRegions }) => {
+            if (instrument && midiRegions.length > 0) {
+                sources.push({
+                    regions: midiRegions,
+                    processor: instrument.processor,
+                });
+            }
+        });
+        this.notes.queue(sources, this.bpm, this.activeLoop);
+    }
+
     private queueAhead = () => {
         this.queueLoopRepeats();
         this.metronome.queue(this.activeLoop);
+        this.queueNotes();
     };
 
     private queueLoopRepeats() {
@@ -798,7 +948,7 @@ export class DawEngine {
 
     /** (Re)starts a region so it lines up with `position` at audio time `when`. */
     private scheduleVoice(voice: RegionVoice, when: number, position: number) {
-        const { player, startTime, audioOffset, duration } = voice;
+        const { player, startTime, offset, duration } = voice;
         const elapsed = position - startTime;
 
         // Stopping exactly when the new start begins leaves no gap in the audio.
@@ -812,9 +962,9 @@ export class DawEngine {
         }
 
         if (elapsed >= 0) {
-            player.start(when, audioOffset + elapsed, duration - elapsed);
+            player.start(when, offset + elapsed, duration - elapsed);
         } else {
-            player.start(when - elapsed, audioOffset, duration);
+            player.start(when - elapsed, offset, duration);
         }
     }
 

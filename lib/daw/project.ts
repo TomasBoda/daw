@@ -17,12 +17,22 @@ import {
     MIN_STRETCH,
 } from "../constants";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
+import {
+    DEFAULT_INSTRUMENT_TYPE,
+    INSTRUMENTS,
+    restoreInstrumentInstance,
+} from "./instruments/registry";
+import { createNote, HIGHEST_PITCH, LOWEST_PITCH } from "./midi";
 import type { Loop } from "./timeline";
 import {
     createId,
     type EffectInstance,
+    getRegionTrackKind,
+    type InstrumentInstance,
+    type MidiNote,
     type Region,
     type Track,
+    type TrackKind,
 } from "./tracks";
 
 /**
@@ -35,7 +45,8 @@ import {
  */
 const MANIFEST_PATH = "project.json";
 const FORMAT_NAME = "daw-project";
-const FORMAT_VERSION = 1;
+/** 2 added instrument tracks, 3 MIDI regions. */
+const FORMAT_VERSION = 3;
 
 export interface Song {
     tracks: Track[];
@@ -47,6 +58,11 @@ export interface OpenedProject extends Song {
     audioFiles: Map<string, File>;
     /** Effects in the file that this version of the app doesn't have. */
     skippedEffects: string[];
+    /**
+     * Instruments in the file that this version of the app doesn't have.
+     * Their tracks play the default instrument instead.
+     */
+    skippedInstruments: string[];
 }
 
 /** A problem with a project file, with a message fit to show the user. */
@@ -79,11 +95,12 @@ export const createProjectArchive = async (
     const archive: Zippable = {};
     const audioPaths = new Map<string, string>();
 
-    for (const { audioId } of tracks.flatMap(({ regions }) => regions)) {
-        if (audioPaths.has(audioId)) {
+    for (const region of tracks.flatMap(({ regions }) => regions)) {
+        if (region.kind !== "audio" || audioPaths.has(region.audioId)) {
             continue;
         }
 
+        const { audioId } = region;
         const file = getAudioFile(audioId);
 
         if (!file) {
@@ -104,6 +121,11 @@ export const createProjectArchive = async (
         tracks: tracks.map((track) => ({
             name: track.name,
             color: track.color,
+            kind: track.kind,
+            instrument: track.instrument && {
+                type: track.instrument.type,
+                values: track.instrument.values,
+            },
             volume: track.volume,
             pan: track.pan,
             muted: track.muted,
@@ -114,15 +136,34 @@ export const createProjectArchive = async (
                 values,
                 bypassed,
             })),
-            regions: track.regions.map((region) => ({
-                name: region.name,
-                audioFile: audioPaths.get(region.audioId),
-                startTime: region.startTime,
-                audioOffset: region.audioOffset,
-                duration: region.duration,
-                audioDuration: region.audioDuration,
-                stretch: region.stretch,
-            })),
+            regions: track.regions.map((region) =>
+                region.kind === "audio"
+                    ? {
+                          kind: region.kind,
+                          name: region.name,
+                          audioFile: audioPaths.get(region.audioId),
+                          startTime: region.startTime,
+                          audioOffset: region.offset,
+                          duration: region.duration,
+                          audioDuration: region.audioDuration,
+                          stretch: region.stretch,
+                      }
+                    : {
+                          kind: region.kind,
+                          name: region.name,
+                          startTime: region.startTime,
+                          offset: region.offset,
+                          duration: region.duration,
+                          notes: region.notes.map(
+                              ({ pitch, start, duration, velocity }) => ({
+                                  pitch,
+                                  start,
+                                  duration,
+                                  velocity,
+                              })
+                          ),
+                      }
+            ),
         })),
     };
 
@@ -193,6 +234,15 @@ const readPan = (value: unknown) => {
     return pan >= MIN_PAN && pan <= MAX_PAN ? pan : failInvalid();
 };
 
+/** Projects saved before instrument tracks only have audio tracks. */
+const readKind = (value: unknown): TrackKind => {
+    if (value === undefined) {
+        return "audio";
+    }
+
+    return value === "audio" || value === "instrument" ? value : failInvalid();
+};
+
 /** Projects saved before tempo could change don't have one. */
 const readBpm = (value: unknown) => {
     if (value === undefined) {
@@ -251,6 +301,7 @@ export const readProjectArchive = async (
     const audioFiles = new Map<string, File>();
     const audioIds = new Map<string, string>();
     const skippedEffects = new Set<string>();
+    const skippedInstruments = new Set<string>();
 
     const getAudioId = (path: string) => {
         const existing = audioIds.get(path);
@@ -277,16 +328,60 @@ export const readProjectArchive = async (
     const readRegion = (value: unknown): Region => {
         const raw = asRecord(value);
 
+        if (raw.kind === "midi") {
+            return {
+                kind: "midi",
+                id: createId("region"),
+                name: asString(raw.name),
+                startTime: asTime(raw.startTime),
+                // A MIDI region may start before its content.
+                offset: asNumber(raw.offset),
+                duration: asTime(raw.duration),
+                notes: asArray(raw.notes).map(readNote),
+            };
+        }
+
+        // Projects from before MIDI regions don't say their kind.
+        if (raw.kind !== undefined && raw.kind !== "audio") {
+            return failInvalid();
+        }
+
         return {
+            kind: "audio",
             id: createId("region"),
             audioId: getAudioId(asString(raw.audioFile)),
             name: asString(raw.name),
             startTime: asTime(raw.startTime),
-            audioOffset: asTime(raw.audioOffset),
+            offset: asTime(raw.audioOffset),
             duration: asTime(raw.duration),
             audioDuration: asTime(raw.audioDuration),
             stretch: asStretch(raw.stretch),
         };
+    };
+
+    const readNote = (value: unknown): MidiNote => {
+        const raw = asRecord(value);
+        const pitch = asNumber(raw.pitch);
+        const velocity = asNumber(raw.velocity);
+        const duration = asNumber(raw.duration);
+
+        if (
+            !Number.isInteger(pitch) ||
+            pitch < LOWEST_PITCH ||
+            pitch > HIGHEST_PITCH ||
+            velocity < 0 ||
+            velocity > 1 ||
+            duration <= 0
+        ) {
+            return failInvalid();
+        }
+
+        return createNote({
+            pitch,
+            start: asNumber(raw.start),
+            duration,
+            velocity,
+        });
     };
 
     const readEffect = (value: unknown): EffectInstance[] => {
@@ -308,15 +403,36 @@ export const readProjectArchive = async (
         ];
     };
 
+    const readInstrument = (value: unknown): InstrumentInstance => {
+        const raw = asRecord(value);
+        const type = asString(raw.type);
+
+        if (!INSTRUMENTS.some((instrument) => instrument.type === type)) {
+            skippedInstruments.add(type);
+
+            return restoreInstrumentInstance(DEFAULT_INSTRUMENT_TYPE, {});
+        }
+
+        return restoreInstrumentInstance(type, asRecord(raw.values));
+    };
+
     const readTrack = (value: unknown): Track => {
         const raw = asRecord(value);
         const isMaster = asBoolean(raw.isMaster);
+        const kind = isMaster ? "audio" : readKind(raw.kind);
 
         return {
             id: isMaster ? MASTER_TRACK_ID : createId("track"),
             name: asString(raw.name),
             color: asString(raw.color),
-            regions: isMaster ? [] : asArray(raw.regions).map(readRegion),
+            kind,
+            instrument:
+                kind === "instrument" ? readInstrument(raw.instrument) : null,
+            regions: isMaster
+                ? []
+                : asArray(raw.regions)
+                      .map(readRegion)
+                      .filter((region) => getRegionTrackKind(region) === kind),
             effects: asArray(raw.effects).flatMap(readEffect),
             volume: asNumber(raw.volume),
             pan: isMaster ? 0 : readPan(raw.pan),
@@ -341,5 +457,6 @@ export const readProjectArchive = async (
         bpm: readBpm(manifest.bpm),
         audioFiles,
         skippedEffects: [...skippedEffects],
+        skippedInstruments: [...skippedInstruments],
     };
 };

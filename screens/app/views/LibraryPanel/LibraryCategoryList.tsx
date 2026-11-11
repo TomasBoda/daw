@@ -1,8 +1,16 @@
-import type { LibraryCategory } from "@/lib/daw/library/library";
 import { cn } from "@/lib/utils";
+import type { LucideIcon } from "lucide-react";
+
+export interface CategoryListItem {
+    id: string;
+    name: string;
+    icon: LucideIcon;
+    /** How many sounds or instruments it holds. */
+    count: number;
+}
 
 interface LibraryCategoryListProps {
-    categories: LibraryCategory[];
+    categories: CategoryListItem[];
     selectedId: string;
     onSelect: (categoryId: string) => void;
 }
@@ -14,7 +22,7 @@ export const LibraryCategoryList = ({
     onSelect,
 }: LibraryCategoryListProps) => (
     <ul className="flex flex-col gap-0.5 p-1.5">
-        {categories.map(({ id, name, icon: Icon, sounds }) => (
+        {categories.map(({ id, name, icon: Icon, count }) => (
             <li key={id}>
                 <button
                     type="button"
@@ -34,7 +42,7 @@ export const LibraryCategoryList = ({
                     </span>
 
                     <span className="font-mono text-[10px] opacity-70">
-                        {sounds.length}
+                        {count}
                     </span>
                 </button>
             </li>

@@ -4,6 +4,7 @@ import {
     DEFAULT_BPM,
     DEFAULT_PROJECT_NAME,
     MAX_VOLUME_DB,
+    MIN_REGION_DURATION,
     MIN_VOLUME_DB,
     NORMALIZE_PEAK_DB,
 } from "@/lib/constants";
@@ -11,12 +12,18 @@ import { DawEngine, type TransportState } from "@/lib/daw/DawEngine";
 import type { EffectProcessor } from "@/lib/daw/effects/effect";
 import { createEffectInstance } from "@/lib/daw/effects/registry";
 import {
+    createInstrumentInstance,
+    DEFAULT_INSTRUMENT_TYPE,
+    getInstrumentDefinition,
+} from "@/lib/daw/instruments/registry";
+import {
     createProjectArchive,
     ProjectFileError,
     readProjectArchive,
     type Song,
 } from "@/lib/daw/project";
 import { recallProject, rememberProject } from "@/lib/daw/projectMemory";
+import { isTextEntry, withTimeout } from "@/lib/utils";
 import {
     canAccessFile,
     getHandleProjectName,
@@ -38,6 +45,19 @@ import { formatCount } from "@/lib/daw/format";
 import { loadLibrarySound, type LibrarySound } from "@/lib/daw/library/library";
 import type { PreviewState } from "@/lib/daw/library/preview";
 import { findFreeStart, isRangeFree, splitRegion } from "@/lib/daw/regions";
+import {
+    copyNotes,
+    getPlacedNotes,
+    type CopiedNote,
+} from "@/lib/daw/noteEdits";
+import {
+    createMidiRegion,
+    createNote,
+    findFreeBar,
+    findNoteRegion,
+    fitRegionToNotes,
+    toRegionBeats,
+} from "@/lib/daw/midi";
 import { clampPan } from "@/lib/daw/mixer";
 import {
     clampBpm,
@@ -47,14 +67,21 @@ import {
 } from "@/lib/daw/timeline";
 import {
     INITIAL_TRACKS,
+    canHoldRegions,
+    type AudioRegion,
     createEmptyTrack,
     createId,
+    createInstrumentTrack,
     createNewSongTracks,
+    getNoteKey,
+    getRegionTrackKind,
     type EffectInstance,
+    type MidiNote,
     type Region,
     type RegionRange,
     type StretchRange,
     type Track,
+    type TrackKind,
 } from "@/lib/daw/tracks";
 import {
     createContext,
@@ -84,7 +111,20 @@ type DawContextType = {
     /** The panel that shows every effect of the selected track side by side. */
     isEffectsPanelOpen: boolean;
     toggleEffectsPanel: () => void;
-    /** The sound library, left of the track headers. */
+    /** The selected instrument track's notes, in the third bottom panel. */
+    isPianoRollOpen: boolean;
+    togglePianoRoll: () => void;
+    /**
+     * Shows a track in the piano roll, as double-clicking its region does,
+     * scrolled to that region when one is given.
+     */
+    openPianoRoll: (trackId: string, regionId?: string) => void;
+    /**
+     * The region the piano roll was last asked to show. `count` tells a
+     * request to show the same region again from the last one.
+     */
+    pianoRollRequest: PianoRollRequest | null;
+    /** The sound and instrument library, left of the track headers. */
     isLibraryOpen: boolean;
     toggleLibrary: () => void;
     status: DawStatus;
@@ -136,7 +176,35 @@ type DawContextType = {
     selectedRegionId: string | null;
     /** Every selected region, the main one included. */
     selectedRegionIds: string[];
-    /** Open effect windows, from the back of the stack to the front. */
+    /** The notes selected in the piano roll, by `getNoteKey`. */
+    selectedNoteKeys: string[];
+    selectNotes: (keys: string[]) => void;
+    /**
+     * Adds an empty MIDI region to an instrument track, filling what's free
+     * of the bar holding `seconds`, and selects it.
+     */
+    addMidiRegion: (trackId: string, seconds: number) => void;
+    /**
+     * Adds a note `beats` long at `seconds`, into the track's region there,
+     * or a new one-bar region. Returns its key, or null when there's no room.
+     */
+    drawNote: (
+        trackId: string,
+        seconds: number,
+        pitch: number,
+        beats: number
+    ) => string | null;
+    /**
+     * Replaces regions' notes, by region id. A region grows to fit notes that
+     * run past its end.
+     */
+    setRegionNotes: (notes: Map<string, MidiNote[]>) => void;
+    /** Plays one note on a track's instrument, as picking it in the piano roll does. */
+    auditionNote: (trackId: string, pitch: number) => void;
+    /**
+     * Open effect and instrument windows, by effect or instrument id, from
+     * the back of the stack to the front.
+     */
     openEffectIds: string[];
     /** The section that repeats during playback, if there is one. */
     loop: Loop | null;
@@ -149,7 +217,11 @@ type DawContextType = {
     stop: () => void;
     reset: () => void;
     seek: (seconds: number) => void;
-    addTrack: () => void;
+    /**
+     * Adds a track above the master and selects it. An instrument track plays
+     * `instrumentType`, or the default instrument.
+     */
+    addTrack: (kind: TrackKind, instrumentType?: string) => void;
     /**
      * Adds a track right below with the same settings and effects but no
      * regions, and selects it.
@@ -157,12 +229,19 @@ type DawContextType = {
     duplicateTrack: (trackId: string) => void;
     /** Deletes a track, asking first if it has regions. */
     requestTrackRemoval: (trackId: string) => void;
-    /** The Edit menu and its shortcuts. Each returns whether it applied. */
-    copySelectedRegion: () => boolean;
+    /**
+     * The Edit menu and its shortcuts. Each returns whether it applied. Copy
+     * and paste take the notes selected in the piano roll while it's open,
+     * and otherwise the main selected region.
+     */
+    copySelection: () => boolean;
+    /** Whether Copy has notes or a region to copy. */
+    canCopy: boolean;
     pasteAtPlayhead: () => boolean;
     deleteSelection: () => boolean;
     splitSelectedRegion: () => void;
-    hasCopiedRegion: boolean;
+    /** Whether anything has been copied to paste. */
+    hasClipboard: boolean;
     importAudio: (trackId: string, file: File) => Promise<void>;
     /**
      * Adds a track for each file, named after it and in the order given, with
@@ -176,6 +255,13 @@ type DawContextType = {
     addLibrarySound: (sound: LibrarySound) => Promise<void>;
     /** Plays a library sound from its start, apart from the song. */
     previewLibrarySound: (sound: LibrarySound) => void;
+    /** Plays a few notes on an instrument with its default sound. */
+    previewInstrument: (type: string) => void;
+    /**
+     * Loads an instrument from the library onto the main selected track when
+     * it is an instrument track, or else onto a new instrument track.
+     */
+    loadLibraryInstrument: (type: string) => void;
     stopLibraryPreview: () => void;
     /**
      * Moves regions together: `deltaSeconds` along the timeline and
@@ -227,6 +313,12 @@ type DawContextType = {
     moveTrack: (trackId: string, toIndex: number) => void;
     /** Ignores a name that is empty once trimmed. */
     renameTrack: (id: string, name: string) => void;
+    /**
+     * Swaps an instrument track's instrument for another at its defaults. A
+     * track still named after its old instrument takes the new one's name.
+     */
+    setTrackInstrument: (trackId: string, type: string) => void;
+    setInstrumentValue: (trackId: string, param: string, value: number) => void;
     addEffect: (trackId: string, type: string) => void;
     replaceEffect: (trackId: string, effectId: string, type: string) => void;
     removeEffect: (trackId: string, effectId: string) => void;
@@ -239,7 +331,10 @@ type DawContextType = {
         value: number
     ) => void;
     toggleEffectBypass: (trackId: string, effectId: string) => void;
-    /** Opens an effect's window, or brings it to the front if already open. */
+    /**
+     * Opens an effect's or instrument's window, or brings it to the front if
+     * already open.
+     */
     openEffectWindow: (effectId: string) => void;
     closeEffectWindow: (effectId: string) => void;
     subscribePlayhead: (listener: () => void) => () => void;
@@ -251,7 +346,16 @@ type DawContextType = {
     getLibraryPreview: () => PreviewState | null;
 };
 
-type BottomPanel = "mixer" | "effects";
+type BottomPanel = "mixer" | "effects" | "pianoRoll";
+
+interface PianoRollRequest {
+    regionId: string;
+    count: number;
+}
+
+/** What Copy took, for Paste: a region, or notes from the piano roll. */
+type Clipboard =
+    { kind: "region"; region: Region } | { kind: "notes"; notes: CopiedNote[] };
 
 /**
  * How a press on a track changes the selection. "only" selects just that
@@ -297,6 +401,11 @@ interface DawProviderProps {
 }
 
 const NOTICE_DURATION = 4000;
+/**
+ * How long startup waits for the browser to recall the last project or say
+ * whether it may still open its file. Both normally answer at once.
+ */
+const STARTUP_CHECK_TIMEOUT = 3000;
 
 const getServerPlayhead = () => 0;
 const getServerTransportState = (): TransportState => "stopped";
@@ -369,11 +478,6 @@ const getFollowingTrackId = (
 /** A region or track named after its file, without the extension. */
 const getAudioName = (file: File) => file.name.replace(/\.[^.]+$/, "");
 
-const isTextEntry = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-        target.matches("textarea, input:not([type=range]):not([type=file])"));
-
 export const DawProvider = ({ children }: DawProviderProps) => {
     const [engine] = useState(() => new DawEngine());
     const [tracks, setTracks] = useState(INITIAL_TRACKS);
@@ -388,8 +492,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>(null);
     const isMixerOpen = bottomPanel === "mixer";
     const isEffectsPanelOpen = bottomPanel === "effects";
+    const isPianoRollOpen = bottomPanel === "pianoRoll";
+    const [selectedNoteKeys, setSelectedNoteKeys] = useState<string[]>([]);
+    const [pianoRollRequest, setPianoRollRequest] =
+        useState<PianoRollRequest | null>(null);
     const [isLibraryOpen, setIsLibraryOpen] = useState(false);
-    const [copiedRegion, setCopiedRegion] = useState<Region | null>(null);
+    const [clipboard, setClipboard] = useState<Clipboard | null>(null);
     const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
     /** The song as last saved or opened, which edits are compared against. */
     const [savedSong, setSavedSong] = useState<Song | null>(null);
@@ -577,9 +685,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         []
     );
 
-    /** Changes regions on any track, leaving the rest of each one as it is. */
+    /**
+     * Moves regions' edges on any track, leaving the rest of each one as it
+     * is. Only audio regions take a `StretchRange`.
+     */
     const updateRegions = useCallback(
-        (changes: Map<string, Partial<Region>>) =>
+        (changes: Map<string, RegionRange | StretchRange>) =>
             setTracks((current) =>
                 current.map((track) =>
                     track.regions.some(({ id }) => changes.has(id))
@@ -589,7 +700,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                   const change = changes.get(region.id);
 
                                   return change
-                                      ? { ...region, ...change }
+                                      ? ({ ...region, ...change } as Region)
                                       : region;
                               }),
                           }
@@ -625,6 +736,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     regions: [
                         ...regions,
                         {
+                            kind: "audio",
                             id: regionId,
                             audioId,
                             name: getAudioName(file),
@@ -633,7 +745,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                 position,
                                 duration
                             ),
-                            audioOffset: 0,
+                            offset: 0,
                             duration,
                             audioDuration: duration,
                             stretch: 1,
@@ -703,6 +815,86 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [updateTrack]
     );
 
+    const addTrack = useCallback(
+        (kind: TrackKind, instrumentType = DEFAULT_INSTRUMENT_TYPE) => {
+            const id = createId("track");
+
+            // Inserted before the master, which always stays last.
+            setTracks((current) => [
+                ...current.slice(0, -1),
+                kind === "instrument"
+                    ? createInstrumentTrack(
+                          id,
+                          createInstrumentInstance(instrumentType),
+                          getInstrumentDefinition(instrumentType).name
+                      )
+                    : createEmptyTrack(id, current.length - 1),
+                current[current.length - 1],
+            ]);
+            setSelection(selectOnly(id, null));
+        },
+        []
+    );
+
+    // Like Track Color, it changes every selected instrument track.
+    const setTrackInstrument = useCallback(
+        (trackId: string, type: string) => {
+            const ids = getAffectedIds(trackId);
+            const changing = tracks.filter(
+                (track) =>
+                    ids.has(track.id) &&
+                    track.instrument &&
+                    track.instrument.type !== type
+            );
+
+            if (changing.length === 0) {
+                return;
+            }
+
+            const replacements = new Map(
+                changing.map((track) => [
+                    track.id,
+                    createInstrumentInstance(type),
+                ])
+            );
+            const { name } = getInstrumentDefinition(type);
+
+            setTracks((current) =>
+                current.map((track) => {
+                    const replacement = replacements.get(track.id);
+
+                    if (!replacement || !track.instrument) {
+                        return track;
+                    }
+
+                    const oldName = getInstrumentDefinition(
+                        track.instrument.type
+                    ).name;
+
+                    return {
+                        ...track,
+                        instrument: replacement,
+                        name: track.name === oldName ? name : track.name,
+                    };
+                })
+            );
+            // An open window stays open on the new instrument, but browsing
+            // the library doesn't open one for each.
+            setOpenEffectIds((current) =>
+                current.map((windowId) => {
+                    const track = changing.find(
+                        ({ instrument }) => instrument?.id === windowId
+                    );
+
+                    return (
+                        (track && replacements.get(track.id)?.id) ?? windowId
+                    );
+                })
+            );
+        },
+        [tracks, getAffectedIds]
+    );
+
     /** Deletes a track with its regions and effects. There's no undo. */
     const removeTrack = useCallback(
         (trackId: string) => {
@@ -719,11 +911,14 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             const neighbour = [remaining[index], remaining[index - 1]].find(
                 (candidate) => candidate && !candidate.isMaster
             );
-            const effectIds = new Set(track.effects.map(({ id }) => id));
+            const windowIds = new Set([
+                ...track.effects.map(({ id }) => id),
+                ...(track.instrument ? [track.instrument.id] : []),
+            ]);
 
             setTracks((current) => current.filter(({ id }) => id !== trackId));
             setOpenEffectIds((current) =>
-                current.filter((id) => !effectIds.has(id))
+                current.filter((id) => !windowIds.has(id))
             );
             setSelection(selectOnly(neighbour?.id ?? null, null));
         },
@@ -753,32 +948,140 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [tracks, removeTrack]
     );
 
-    /** Copies the selected region. Returns whether there was one to copy. */
-    const copySelectedRegion = useCallback(() => {
+    /** The notes selected in the piano roll, while it's open. */
+    const selectedNotes = useMemo(() => {
+        const track = tracks.find(({ id }) => id === selection.trackId);
+        const keys = new Set(selectedNoteKeys);
+
+        return isPianoRollOpen && track?.kind === "instrument"
+            ? getPlacedNotes(track, bpm).filter(({ key }) => keys.has(key))
+            : [];
+    }, [tracks, selection, selectedNoteKeys, isPianoRollOpen, bpm]);
+
+    /**
+     * Copies the notes selected in the piano roll, or else the selected
+     * region. Returns whether there was anything to copy.
+     */
+    const copySelection = useCallback(() => {
+        if (selectedNotes.length > 0) {
+            setClipboard({
+                kind: "notes",
+                notes: copyNotes(selectedNotes, bpm),
+            });
+
+            return true;
+        }
+
         const region = tracks
             .flatMap(({ regions }) => regions)
             .find(({ id }) => id === selection.regionId);
 
         if (region) {
-            setCopiedRegion(region);
+            setClipboard({ kind: "region", region });
         }
 
         return region !== undefined;
-    }, [tracks, selection]);
+    }, [tracks, selection, selectedNotes, bpm]);
 
     /**
-     * Pastes the copied region into the selected track at the playhead.
+     * Pastes copied notes at the playhead, as Logic does: into the selected
+     * instrument track's region there, which grows to fit them, or into a new
+     * region for that bar. The pasted notes become the selection.
+     */
+    const pasteNotes = useCallback(
+        (track: Track, notes: CopiedNote[]) => {
+            if (track.kind !== "instrument") {
+                setNotice("Notes can only be pasted on an instrument track");
+
+                return;
+            }
+
+            const position = engine.getPosition();
+            const existing = findNoteRegion(track.regions, position, bpm);
+            const span = existing
+                ? null
+                : findFreeBar(
+                      track.regions,
+                      position,
+                      bpm,
+                      MIN_REGION_DURATION
+                  );
+            const region =
+                existing ??
+                (span &&
+                    createMidiRegion(
+                        track.name,
+                        span.startTime,
+                        span.duration
+                    ));
+
+            if (!region) {
+                setNotice("There's no room for the notes here");
+
+                return;
+            }
+
+            const start = toRegionBeats(region, position, bpm);
+            const pasted = notes.map((note) =>
+                createNote({
+                    pitch: note.pitch,
+                    start: start + note.offset,
+                    duration: note.duration,
+                    velocity: note.velocity,
+                })
+            );
+            const updated = fitRegionToNotes(
+                { ...region, notes: [...region.notes, ...pasted] },
+                track.regions.filter(({ id }) => id !== region.id),
+                bpm
+            );
+
+            updateTrack(track.id, ({ regions }) => ({
+                regions: existing
+                    ? regions.map((each) =>
+                          each.id === updated.id ? updated : each
+                      )
+                    : [...regions, updated],
+            }));
+            setSelectedNoteKeys(
+                pasted.map(({ id }) => getNoteKey(updated.id, id))
+            );
+            setNotice(null);
+        },
+        [engine, bpm, updateTrack]
+    );
+
+    /**
+     * Pastes what was copied into the selected track at the playhead.
      * Returns whether there was something to paste and somewhere to put it.
      */
     const pasteAtPlayhead = useCallback(() => {
         const track = tracks.find(({ id }) => id === selection.trackId);
 
-        if (!copiedRegion || !track) {
+        if (!clipboard || !track) {
             return false;
         }
 
+        if (clipboard.kind === "notes") {
+            pasteNotes(track, clipboard.notes);
+
+            return true;
+        }
+
+        const copiedRegion = clipboard.region;
+
         if (track.isMaster) {
             setNotice("Regions can't be placed on the master track");
+
+            return true;
+        }
+
+        if (!canHoldRegions(track, getRegionTrackKind(copiedRegion))) {
+            setNotice(
+                copiedRegion.kind === "audio"
+                    ? "Audio regions can't go on an instrument track"
+                    : "MIDI regions can only go on an instrument track"
+            );
 
             return true;
         }
@@ -795,7 +1098,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         setNotice(null);
 
         return true;
-    }, [engine, tracks, selection, copiedRegion, copyRegion]);
+    }, [engine, tracks, selection, clipboard, copyRegion, pasteNotes]);
 
     /**
      * Deletes the selected region, or else the selected track. Returns whether
@@ -808,7 +1111,36 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             return false;
         }
 
-        if (selection.regionIds.length > 0) {
+        // In the piano roll, the notes picked there go first.
+        const noteKeys = new Set(selectedNoteKeys);
+        const notesToDelete = isPianoRollOpen
+            ? track.regions.filter(
+                  (region) =>
+                      region.kind === "midi" &&
+                      region.notes.some(({ id }) =>
+                          noteKeys.has(getNoteKey(region.id, id))
+                      )
+              )
+            : [];
+
+        if (notesToDelete.length > 0) {
+            const regionIds = new Set(notesToDelete.map(({ id }) => id));
+
+            updateTrack(track.id, ({ regions }) => ({
+                regions: regions.map((region) =>
+                    region.kind === "midi" && regionIds.has(region.id)
+                        ? {
+                              ...region,
+                              notes: region.notes.filter(
+                                  ({ id }) =>
+                                      !noteKeys.has(getNoteKey(region.id, id))
+                              ),
+                          }
+                        : region
+                ),
+            }));
+            setSelectedNoteKeys([]);
+        } else if (selection.regionIds.length > 0) {
             const regionIds = new Set(selection.regionIds);
 
             setTracks((current) =>
@@ -829,7 +1161,14 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         }
 
         return true;
-    }, [tracks, selection, requestTrackRemoval]);
+    }, [
+        tracks,
+        selection,
+        requestTrackRemoval,
+        isPianoRollOpen,
+        selectedNoteKeys,
+        updateTrack,
+    ]);
 
     /**
      * Logic's Split at Playhead, for every selected region the playhead
@@ -866,7 +1205,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         }
 
         const splits = crossed.flatMap(({ track, region }) => {
-            const halves = splitRegion(region, time, createId("region"));
+            const halves = splitRegion(
+                region,
+                time,
+                createId("region"),
+                bpm / 60
+            );
 
             return halves ? [{ trackId: track.id, region, halves }] : [];
         });
@@ -913,7 +1257,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 ? null
                 : `Couldn't split ${formatCount(tooClose, "region")}: too close to the edge`
         );
-    }, [engine, tracks, selection]);
+    }, [engine, tracks, selection, bpm]);
 
     /** Resolves with whether the project was saved, not cancelled or failed. */
     const saveTo = useCallback(
@@ -1050,7 +1394,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
             setOpenEffectIds([]);
             // Its audio belongs to the project that was just closed.
-            setCopiedRegion(null);
+            setClipboard(null);
         },
         []
     );
@@ -1063,7 +1407,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             await engine.replaceAudio(
                 project.audioFiles,
                 signal,
-                project.tracks.flatMap(({ regions }) => regions)
+                project.tracks.flatMap(({ regions }) =>
+                    regions.filter((region) => region.kind === "audio")
+                )
             );
 
             replaceSong(
@@ -1077,7 +1423,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
             setStatus("ready");
 
-            if (project.skippedEffects.length > 0) {
+            if (project.skippedInstruments.length > 0) {
+                setNotice(
+                    `Unknown instruments were replaced: ${project.skippedInstruments.join(", ")}`
+                );
+            } else if (project.skippedEffects.length > 0) {
                 setNotice(
                     `Skipped unknown effects: ${project.skippedEffects.join(", ")}`
                 );
@@ -1230,7 +1580,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         const { signal } = controller;
 
         const start = async () => {
-            const remembered = await recallProject();
+            // Neither check needs the user, so neither may keep the app
+            // loading: a project that can't be recalled starts a new one,
+            // and a file whose access can't be checked is asked for.
+            const remembered = await withTimeout(
+                recallProject(),
+                STARTUP_CHECK_TIMEOUT,
+                () => {
+                    console.warn("Recalling the last project timed out");
+
+                    return null;
+                }
+            );
 
             signal.throwIfAborted();
 
@@ -1240,7 +1601,17 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 return;
             }
 
-            const canOpen = await canAccessFile(remembered.handle);
+            const canOpen = await withTimeout(
+                canAccessFile(remembered.handle),
+                STARTUP_CHECK_TIMEOUT,
+                () => {
+                    console.warn(
+                        "Checking access to the last project timed out"
+                    );
+
+                    return false;
+                }
+            );
 
             signal.throwIfAborted();
 
@@ -1342,7 +1713,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             if (isCommand) {
                 // Only claimed when they act, so text can still be copied.
                 if (key === "c") {
-                    if (copySelectedRegion()) {
+                    if (copySelection()) {
                         event.preventDefault();
                     }
                 } else if (key === "x") {
@@ -1379,6 +1750,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 } else if (key === "e") {
                     event.preventDefault();
                     toggleBottomPanel("effects");
+                } else if (key === "p") {
+                    // Also stops the browser from printing the page.
+                    event.preventDefault();
+                    toggleBottomPanel("pianoRoll");
                 } else if (key === "l") {
                     // Also stops the browser from focusing its address bar.
                     event.preventDefault();
@@ -1430,7 +1805,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         toggleBottomPanel,
         toggleTrackMute,
         toggleTrackSolo,
-        copySelectedRegion,
+        copySelection,
         pasteAtPlayhead,
         deleteSelection,
         splitSelectedRegion,
@@ -1453,6 +1828,144 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             toggleMixer: () => toggleBottomPanel("mixer"),
             isEffectsPanelOpen,
             toggleEffectsPanel: () => toggleBottomPanel("effects"),
+            isPianoRollOpen,
+            togglePianoRoll: () => toggleBottomPanel("pianoRoll"),
+            pianoRollRequest,
+            openPianoRoll: (trackId, regionId) => {
+                setBottomPanel("pianoRoll");
+
+                if (regionId) {
+                    setPianoRollRequest((current) => ({
+                        regionId,
+                        count: (current?.count ?? 0) + 1,
+                    }));
+                }
+
+                setSelection((current) =>
+                    current.trackId === trackId
+                        ? current
+                        : { ...current, trackId, trackIds: [trackId] }
+                );
+            },
+            selectedNoteKeys,
+            selectNotes: setSelectedNoteKeys,
+            addMidiRegion: (trackId, seconds) => {
+                const track = tracks.find(({ id }) => id === trackId);
+
+                if (track?.kind !== "instrument") {
+                    return;
+                }
+
+                const span = findFreeBar(
+                    track.regions,
+                    seconds,
+                    bpm,
+                    MIN_REGION_DURATION
+                );
+
+                if (!span) {
+                    setNotice("There's no room for a region here");
+
+                    return;
+                }
+
+                const region = createMidiRegion(
+                    track.name,
+                    span.startTime,
+                    span.duration
+                );
+
+                updateTrack(trackId, ({ regions }) => ({
+                    regions: [...regions, region],
+                }));
+                setSelection(selectOnly(trackId, region.id));
+            },
+            drawNote: (trackId, seconds, pitch, beats) => {
+                const track = tracks.find(({ id }) => id === trackId);
+
+                if (track?.kind !== "instrument") {
+                    return null;
+                }
+
+                const existing = findNoteRegion(track.regions, seconds, bpm);
+                const span = existing
+                    ? null
+                    : findFreeBar(
+                          track.regions,
+                          seconds,
+                          bpm,
+                          MIN_REGION_DURATION
+                      );
+
+                if (!existing && !span) {
+                    setNotice("There's no room for a region here");
+
+                    return null;
+                }
+
+                const region =
+                    existing ??
+                    createMidiRegion(
+                        track.name,
+                        span!.startTime,
+                        span!.duration
+                    );
+                const note = createNote({
+                    pitch,
+                    start: toRegionBeats(region, seconds, bpm),
+                    duration: beats,
+                });
+                const others = track.regions.filter(
+                    ({ id }) => id !== region.id
+                );
+                const updated = fitRegionToNotes(
+                    { ...region, notes: [...region.notes, note] },
+                    others,
+                    bpm
+                );
+
+                updateTrack(trackId, () => ({
+                    regions: existing
+                        ? track.regions.map((each) =>
+                              each.id === updated.id ? updated : each
+                          )
+                        : [...track.regions, updated],
+                }));
+
+                return getNoteKey(updated.id, note.id);
+            },
+            setRegionNotes: (notes) =>
+                setTracks((current) =>
+                    current.map((track) =>
+                        track.regions.some(({ id }) => notes.has(id))
+                            ? {
+                                  ...track,
+                                  regions: track.regions.map((region) => {
+                                      const regionNotes = notes.get(region.id);
+
+                                      return regionNotes &&
+                                          region.kind === "midi"
+                                          ? fitRegionToNotes(
+                                                {
+                                                    ...region,
+                                                    notes: regionNotes,
+                                                },
+                                                track.regions.filter(
+                                                    ({ id }) => id !== region.id
+                                                ),
+                                                bpm
+                                            )
+                                          : region;
+                                  }),
+                              }
+                            : track
+                    )
+                ),
+            auditionNote: (trackId, pitch) => {
+                engine.auditionNote(trackId, pitch).catch((error) => {
+                    console.warn("Failed to play a note", error);
+                });
+            },
             isLibraryOpen,
             toggleLibrary: () => setIsLibraryOpen((current) => !current),
             status,
@@ -1534,11 +2047,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             reset: engine.reset,
             seek: engine.seek,
             requestTrackRemoval,
-            copySelectedRegion,
+            copySelection,
             pasteAtPlayhead,
             deleteSelection,
             splitSelectedRegion,
-            hasCopiedRegion: copiedRegion !== null,
+            hasClipboard: clipboard !== null,
+            canCopy: selectedNotes.length > 0 || selection.regionId !== null,
             duplicateTrack: (trackId) => {
                 const source = tracks.find(({ id }) => id === trackId);
 
@@ -1557,6 +2071,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         id: createId("effect"),
                         values: { ...effect.values },
                     })),
+                    instrument: source.instrument && {
+                        ...source.instrument,
+                        id: createId("instrument"),
+                        values: { ...source.instrument.values },
+                    },
                     isImporting: false,
                 };
 
@@ -1571,17 +2090,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 });
                 setSelection(selectOnly(duplicate.id, null));
             },
-            addTrack: () => {
-                const id = createId("track");
-
-                // Inserted before the master, which always stays last.
-                setTracks((current) => [
-                    ...current.slice(0, -1),
-                    createEmptyTrack(id, current.length - 1),
-                    current[current.length - 1],
-                ]);
-                setSelection(selectOnly(id, null));
-            },
+            addTrack,
             importAudio: (trackId, file) =>
                 placeAudio(
                     trackId,
@@ -1603,6 +2112,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     return;
                 }
 
+                if (!canHoldRegions(track, "audio")) {
+                    setNotice("Sounds can't go on an instrument track");
+
+                    return;
+                }
+
                 await placeAudio(
                     track.id,
                     () => loadLibrarySound(sound),
@@ -1616,6 +2131,23 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         console.warn("Failed to preview sound", error);
                         setNotice(`Couldn't play "${sound.name}"`);
                     });
+            },
+            previewInstrument: (type) => {
+                const definition = getInstrumentDefinition(type);
+
+                engine.previewInstrument(definition).catch((error) => {
+                    console.warn("Failed to preview instrument", error);
+                    setNotice(`Couldn't play "${definition.name}"`);
+                });
+            },
+            loadLibraryInstrument: (type) => {
+                const track = tracks.find(({ id }) => id === selection.trackId);
+
+                if (track?.kind === "instrument") {
+                    setTrackInstrument(track.id, type);
+                } else {
+                    addTrack("instrument", type);
+                }
             },
             stopLibraryPreview: engine.stopPreview,
             importAudioFiles: async (files) => {
@@ -1660,11 +2192,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                     isImporting: false,
                                     regions: [
                                         {
+                                            kind: "audio",
                                             id: regionId,
                                             audioId,
                                             name: getAudioName(file),
                                             startTime: position,
-                                            audioOffset: 0,
+                                            offset: 0,
                                             duration,
                                             audioDuration: duration,
                                             stretch: 1,
@@ -1773,7 +2306,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             stretchRegions: async (ranges) => {
                 const regions = tracks
                     .flatMap((track) => track.regions)
-                    .filter(({ id }) => ranges.has(id));
+                    .filter(
+                        (region): region is AudioRegion =>
+                            region.kind === "audio" && ranges.has(region.id)
+                    );
 
                 try {
                     await Promise.all(
@@ -1794,7 +2330,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
                 updateRegions(ranges);
             },
-            selectTrack: (trackId, mode = "only") =>
+            selectTrack: (trackId, mode = "only") => {
+                // Pressing one of the track's controls keeps the notes.
+                if (mode !== "keep") {
+                    setSelectedNoteKeys([]);
+                }
+
                 setSelection((current) => {
                     const isSelected = current.trackIds.includes(trackId);
 
@@ -1843,14 +2384,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         current.trackIds.length === 1
                         ? current
                         : selectOnly(trackId);
-                }),
-            selectRegions: (regionIds) =>
+                });
+            },
+            selectRegions: (regionIds) => {
+                setSelectedNoteKeys([]);
                 setSelection((current) => ({
                     ...current,
                     regionId: regionIds[0] ?? null,
                     regionIds,
-                })),
-            selectRegion: (trackId, regionId, mode = "only") =>
+                }));
+            },
+            selectRegion: (trackId, regionId, mode = "only") => {
+                setSelectedNoteKeys([]);
                 setSelection((current) => {
                     if (mode !== "toggle" || !regionId) {
                         return selectOnly(trackId, regionId);
@@ -1886,7 +2431,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         trackIds: [mainTrackId],
                         regionIds,
                     };
-                }),
+                });
+            },
             setTrackVolume,
             setTrackColor,
             setTrackPan,
@@ -1927,6 +2473,14 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     return reordered;
                 }),
             toggleTrackSolo,
+            setTrackInstrument,
+            setInstrumentValue: (trackId, param, value) =>
+                updateTrack(trackId, ({ instrument }) => ({
+                    instrument: instrument && {
+                        ...instrument,
+                        values: { ...instrument.values, [param]: value },
+                    },
+                })),
             addEffect: (trackId, type) => {
                 const effect = createEffectInstance(type);
 
@@ -2025,6 +2579,9 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isMetronomeOn,
         isMixerOpen,
         isEffectsPanelOpen,
+        isPianoRollOpen,
+        selectedNoteKeys,
+        pianoRollRequest,
         isLibraryOpen,
         status,
         notice,
@@ -2057,11 +2614,14 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         updateEffect,
         openEffectWindow,
         closeEffectWindow,
-        copiedRegion,
-        copySelectedRegion,
+        clipboard,
+        selectedNotes,
+        copySelection,
         pasteAtPlayhead,
         deleteSelection,
         splitSelectedRegion,
+        addTrack,
+        setTrackInstrument,
     ]);
 
     return (

@@ -11,6 +11,7 @@ import { TrackName } from "../TrackControls/TrackName";
 import { VolumeSlider } from "../TrackControls/VolumeSlider";
 import { EffectSlots } from "./EffectSlots";
 import { FaderScale } from "./FaderScale";
+import { InstrumentSlot } from "./InstrumentSlot";
 
 interface ChannelStripProps {
     track: Track;
@@ -30,8 +31,9 @@ export const ChannelStrip = ({
     onDragStart,
     isDragged = false,
 }: ChannelStripProps) => {
-    const { selectedTrackIds, selectTrack } = useDaw();
+    const { tracks, selectedTrackIds, selectTrack } = useDaw();
     const isSelected = !isInEffectsPanel && selectedTrackIds.includes(track.id);
+    const hasInstrumentRow = tracks.some(({ kind }) => kind === "instrument");
 
     return (
         <div
@@ -58,7 +60,16 @@ export const ChannelStrip = ({
                 />
             )}
 
-            {!isInEffectsPanel && <EffectSlots track={track} />}
+            {!isInEffectsPanel && (
+                <div className="flex w-full flex-col gap-1">
+                    {/* Every strip keeps the row, so their controls line up. */}
+                    {hasInstrumentRow && <InstrumentSlot track={track} />}
+                    <EffectSlots
+                        track={track}
+                        isBelowInstrument={hasInstrumentRow}
+                    />
+                </div>
+            )}
 
             <div className="flex h-7 items-center gap-1.5">
                 <PanKnob track={track} className="size-7" />

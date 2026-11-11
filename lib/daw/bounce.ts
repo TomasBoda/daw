@@ -7,9 +7,13 @@ import {
     WAV_BIT_DEPTHS,
 } from "../constants";
 import type { AudioFormat } from "./audioEncoding";
-import type { EffectInstance, Region, Track } from "./tracks";
+import type { AudioRegion, EffectInstance, Track } from "./tracks";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
+import type { InstrumentProcessor } from "./instruments/instrument";
+import { getInstrumentDefinition } from "./instruments/registry";
+import { getNoteTime, isNoteInRegion } from "./midi";
+import { getSecondsPerBeat } from "./timeline";
 
 /** Below what 16-bit audio can represent, so trimming it loses nothing. */
 const SILENCE_LEVEL = 10 ** (-96 / 20);
@@ -53,8 +57,64 @@ const isSilent = (track: Track, isAnyTrackSoloed: boolean) =>
 
 interface OfflineGraph {
     nodes: Tone.ToneAudioNode[];
-    processors: EffectProcessor[];
+    processors: (EffectProcessor | InstrumentProcessor)[];
 }
+
+/**
+ * Builds an instrument track's instrument and schedules every note the span
+ * hears, cut at the regions' and span's ends as live playback cuts them.
+ */
+const playInstrument = (
+    graph: OfflineGraph,
+    track: Track,
+    input: Tone.ToneAudioNode,
+    { start, end }: RenderSpan,
+    bpm: number
+) => {
+    if (!track.instrument) {
+        return;
+    }
+
+    const processor = getInstrumentDefinition(
+        track.instrument.type
+    ).createProcessor(track.instrument.values);
+    const secondsPerBeat = getSecondsPerBeat(bpm);
+    const notes = track.regions.flatMap((region) =>
+        region.kind === "midi"
+            ? region.notes
+                  .filter((note) => isNoteInRegion(region, note, bpm))
+                  .map((note) => {
+                      const time = getNoteTime(region, note, bpm);
+
+                      return {
+                          note,
+                          time,
+                          end: Math.min(
+                              time + note.duration * secondsPerBeat,
+                              region.startTime + region.duration,
+                              end
+                          ),
+                      };
+                  })
+                  .filter(({ time }) => time >= start && time < end)
+            : []
+    );
+
+    processor.output.connect(input);
+    graph.processors.push(processor);
+
+    // In order, so the voices are handed out as they would be live.
+    notes
+        .sort((a, b) => a.time - b.time)
+        .forEach(({ note, time, end: noteEnd }) =>
+            processor.play(
+                note.pitch,
+                time - start,
+                noteEnd - time,
+                note.velocity
+            )
+        );
+};
 
 /** Wires `input` through the effects that aren't bypassed, then to `output`. */
 const connectChain = (
@@ -83,9 +143,11 @@ const connectChain = (
  */
 const buildGraph = (
     tracks: Track[],
-    getBuffer: (region: Region) => AudioBuffer | undefined,
-    { start, end }: RenderSpan
+    getBuffer: (region: AudioRegion) => AudioBuffer | undefined,
+    span: RenderSpan,
+    bpm: number
 ): OfflineGraph => {
+    const { start, end } = span;
     const graph: OfflineGraph = { nodes: [], processors: [] };
     const master = tracks.find(({ isMaster }) => isMaster) as Track;
     const isAnyTrackSoloed = tracks.some(
@@ -114,8 +176,13 @@ const buildGraph = (
 
         graph.nodes.push(input, fader);
         connectChain(graph, input, track.effects, fader);
+        playInstrument(graph, track, input, span, bpm);
 
         for (const region of track.regions) {
+            if (region.kind !== "audio") {
+                continue;
+            }
+
             const buffer = getBuffer(region);
             const regionEnd = region.startTime + region.duration;
 
@@ -136,7 +203,7 @@ const buildGraph = (
 
             player.start(
                 playStart - start,
-                region.audioOffset + skipped,
+                region.offset + skipped,
                 Math.min(regionEnd, end) - playStart
             );
             graph.nodes.push(player);
@@ -208,6 +275,8 @@ export const normalizeAudio = (audio: AudioBuffer, peakDb: number) => {
 
 interface RenderOptions {
     span: RenderSpan;
+    /** Places the notes, which are measured in beats. */
+    bpm: number;
     sampleRate: number;
     includeTail: boolean;
 }
@@ -218,8 +287,8 @@ interface RenderOptions {
  */
 export const renderSong = async (
     tracks: Track[],
-    getBuffer: (region: Region) => AudioBuffer | undefined,
-    { span, sampleRate, includeTail }: RenderOptions
+    getBuffer: (region: AudioRegion) => AudioBuffer | undefined,
+    { span, sampleRate, includeTail, bpm }: RenderOptions
 ): Promise<AudioBuffer | null> => {
     const spanSeconds = span.end - span.start;
 
@@ -240,7 +309,7 @@ export const renderSong = async (
     Tone.setContext(offline);
 
     try {
-        graph = buildGraph(tracks, getBuffer, span);
+        graph = buildGraph(tracks, getBuffer, span, bpm);
     } finally {
         Tone.setContext(live);
     }

@@ -4,19 +4,37 @@ import {
     MIN_SPLIT_DURATION,
     MIN_STRETCH,
 } from "../constants";
-import type { Region, RegionRange, StretchRange } from "./tracks";
+import type {
+    AudioRegion,
+    MidiRegion,
+    Region,
+    RegionRange,
+    StretchRange,
+} from "./tracks";
 
 /** Lets regions sit flush against each other despite rounding errors. */
 const EPSILON = 1e-6;
 
 /**
- * Cuts a region in two at `time`, each half keeping its audio where it was.
- * Returns null when a half would be too short to fade in and out.
+ * Splits a MIDI region's notes where its content reaches `beat`: the notes
+ * starting before go left, the rest right. Neither half keeps hidden copies.
+ */
+const splitNotes = (region: MidiRegion, beat: number) => [
+    region.notes.filter(({ start }) => start < beat - EPSILON),
+    region.notes.filter(({ start }) => start >= beat - EPSILON),
+];
+
+/**
+ * Cuts a region in two at `time`, each half keeping its content where it was.
+ * A MIDI region's notes go to the half they start in. `beatsPerSecond` turns
+ * the cut into a beat of a MIDI region's content. Returns null when a half
+ * would be too short to fade in and out.
  */
 export const splitRegion = (
     region: Region,
     time: number,
-    rightId: string
+    rightId: string,
+    beatsPerSecond: number
 ): [Region, Region] | null => {
     const leftDuration = time - region.startTime;
     const rightDuration = region.duration - leftDuration;
@@ -28,22 +46,35 @@ export const splitRegion = (
         return null;
     }
 
+    const right = {
+        id: rightId,
+        startTime: time,
+        offset: region.offset + leftDuration,
+        duration: rightDuration,
+    };
+
+    if (region.kind === "audio") {
+        return [
+            { ...region, duration: leftDuration },
+            { ...region, ...right },
+        ];
+    }
+
+    const [leftNotes, rightNotes] = splitNotes(
+        region,
+        (time - region.startTime + region.offset) * beatsPerSecond
+    );
+
     return [
-        { ...region, duration: leftDuration },
-        {
-            ...region,
-            id: rightId,
-            startTime: time,
-            audioOffset: region.audioOffset + leftDuration,
-            duration: rightDuration,
-        },
+        { ...region, duration: leftDuration, notes: leftNotes },
+        { ...region, ...right, notes: rightNotes },
     ];
 };
 
 /**
- * Moves a region's start edge, keeping its audio in place. It stops at the
- * audio's true start, the previous region, the timeline start, and just before
- * the region's end.
+ * Moves a region's start edge, keeping its content in place. It stops at an
+ * audio region's true start, the previous region, the timeline start, and
+ * just before the region's end. A MIDI region can grow past where it began.
  */
 export const trimRegionStart = (
     region: Region,
@@ -53,7 +84,7 @@ export const trimRegionStart = (
     const end = region.startTime + region.duration;
     const earliestStart = Math.max(
         0,
-        region.startTime - region.audioOffset,
+        region.kind === "audio" ? region.startTime - region.offset : 0,
         ...others
             .map((other) => other.startTime + other.duration)
             .filter((otherEnd) => otherEnd <= region.startTime + EPSILON)
@@ -63,18 +94,17 @@ export const trimRegionStart = (
         end - MIN_REGION_DURATION
     );
 
+    const offset = region.offset + startTime - region.startTime;
+
     return {
         startTime,
-        audioOffset: Math.max(
-            region.audioOffset + startTime - region.startTime,
-            0
-        ),
+        offset: region.kind === "audio" ? Math.max(offset, 0) : offset,
         duration: end - startTime,
     };
 };
 
 /**
- * Moves a region's end edge. It stops at the audio's true end, the next
+ * Moves a region's end edge. It stops at an audio region's true end, the next
  * region, and just after the region's start.
  */
 export const trimRegionEnd = (
@@ -82,9 +112,11 @@ export const trimRegionEnd = (
     others: Region[],
     desiredEnd: number
 ): RegionRange => {
-    const { startTime, audioOffset } = region;
+    const { startTime, offset } = region;
     const latestEnd = Math.min(
-        startTime - audioOffset + region.audioDuration,
+        region.kind === "audio"
+            ? startTime - offset + region.audioDuration
+            : Infinity,
         ...others
             .map((other) => other.startTime)
             .filter(
@@ -97,7 +129,7 @@ export const trimRegionEnd = (
         startTime + MIN_REGION_DURATION
     );
 
-    return { startTime, audioOffset, duration: end - startTime };
+    return { startTime, offset, duration: end - startTime };
 };
 
 /**
@@ -107,7 +139,7 @@ export const trimRegionEnd = (
  * at the stretch limits, the minimum length and the neighbouring regions.
  */
 export const stretchRegionEdge = (
-    region: Region,
+    region: AudioRegion,
     others: Region[],
     edge: "start" | "end",
     desiredEdge: number
@@ -149,7 +181,7 @@ export const stretchRegionEdge = (
 
     return {
         startTime: edge === "start" ? end - duration : start,
-        audioOffset: region.audioOffset * scale,
+        offset: region.offset * scale,
         duration,
         audioDuration: region.audioDuration * scale,
         stretch,

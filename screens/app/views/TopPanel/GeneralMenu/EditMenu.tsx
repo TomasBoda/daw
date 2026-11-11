@@ -15,7 +15,7 @@ const CopyButton = () => {
     return (
         <DropdownMenuItem
             disabled={!daw.selectedRegionId}
-            onClick={daw.copySelectedRegion}
+            onClick={daw.copySelection}
         >
             Copy
             <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
@@ -28,7 +28,7 @@ const PasteButton = () => {
 
     return (
         <DropdownMenuItem
-            disabled={!daw.hasCopiedRegion || !daw.selectedTrackId}
+            disabled={!daw.hasClipboard || !daw.selectedTrackId}
             onClick={daw.pasteAtPlayhead}
         >
             Paste

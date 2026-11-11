@@ -135,6 +135,11 @@ export const EFFECT_TITLE_HEIGHT = 32;
 export const EFFECT_BODY_HEIGHT =
     BOTTOM_PANEL_HEIGHT - 1 - 16 - 2 - EFFECT_TITLE_HEIGHT;
 
+/** A note row's height in the piano roll, the keys' and the grid's: h-3.5. */
+export const PIANO_ROLL_ROW_HEIGHT = 14;
+/** The piano roll's keyboard, the w-14 column left of the notes. */
+export const PIANO_ROLL_KEYS_WIDTH = 56;
+
 // Gestures
 
 /** How far the pointer must travel before a press counts as a drag. */

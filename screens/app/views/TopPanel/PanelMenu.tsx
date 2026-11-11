@@ -1,7 +1,7 @@
 import { Tray } from "@/components/Tray";
 import { Button } from "@/components/ui/button";
 import { useDaw } from "@/hooks/useDaw";
-import { Blocks, Library, SlidersVertical } from "lucide-react";
+import { Blocks, KeyboardMusic, Library, SlidersVertical } from "lucide-react";
 
 const LibraryPanelButton = () => {
     const daw = useDaw();
@@ -67,9 +67,31 @@ const EffectsPanelButton = () => {
     );
 };
 
+const PianoRollPanelButton = () => {
+    const daw = useDaw();
+
+    return (
+        <Button
+            size="icon-sm"
+            variant="toggle"
+            className="size-7"
+            aria-label="Piano roll"
+            aria-pressed={daw.isPianoRollOpen}
+            title={
+                daw.isPianoRollOpen
+                    ? "Hide the piano roll (⌘P)"
+                    : "Show the selected instrument track's notes (⌘P)"
+            }
+            onClick={daw.togglePianoRoll}
+        >
+            <KeyboardMusic />
+        </Button>
+    );
+};
+
 /**
  * Shows or hides the library beside the tracks, and switches the area below
- * them between the mixer and effects panel.
+ * them between the mixer, effects panel and piano roll.
  */
 export const PanelMenu = () => {
     return (
@@ -77,6 +99,7 @@ export const PanelMenu = () => {
             <LibraryPanelButton />
             <MixerPanelButton />
             <EffectsPanelButton />
+            <PianoRollPanelButton />
         </Tray>
     );
 };

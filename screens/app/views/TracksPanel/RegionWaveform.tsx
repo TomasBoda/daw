@@ -1,10 +1,10 @@
 import { useDaw } from "@/hooks/useDaw";
 import { WAVEFORM_COLUMNS_PER_SECOND } from "@/lib/constants";
 import { volumeToGain } from "@/lib/daw/mixer";
-import type { Region } from "@/lib/daw/tracks";
+import type { AudioRegion } from "@/lib/daw/tracks";
 
 interface RegionWaveformProps {
-    region: Region;
+    region: AudioRegion;
     /** Fader position in dB. */
     volume: number;
 }
@@ -15,7 +15,7 @@ export const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
     // The outline is traced from the original audio, so a stretched region
     // shows the stretch by spreading it over its own length.
     const visibleStart =
-        (region.audioOffset / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
+        (region.offset / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
     const visibleWidth =
         (region.duration / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
 

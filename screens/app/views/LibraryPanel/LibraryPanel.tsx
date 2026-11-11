@@ -1,105 +1,71 @@
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { useDaw } from "@/hooks/useDaw";
-import { LIBRARY_CATEGORIES } from "@/lib/daw/library/registry";
-import { CSSProperties, useEffect, useState } from "react";
-import { LibraryCategoryList } from "./LibraryCategoryList";
-import { LibrarySoundRow } from "./LibrarySoundRow";
+import type { TrackKind } from "@/lib/daw/tracks";
+import { useEffect, useState } from "react";
+import { InstrumentBrowser } from "./InstrumentBrowser";
+import { SoundBrowser } from "./SoundBrowser";
 
-const SECTION_LABEL_CLASS =
-    "text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase";
+type LibraryTab = "sounds" | "instruments";
+
+const TAB_OPTIONS = [
+    { value: "sounds" as const, label: "Sounds" },
+    { value: "instruments" as const, label: "Instruments" },
+];
+
+/** The tab that suits a track: sounds go on audio tracks, instruments not. */
+const getTabFor = (kind: TrackKind): LibraryTab =>
+    kind === "instrument" ? "instruments" : "sounds";
 
 /**
- * The sound library, left of the track headers: categories on the left and
- * the chosen category's sounds on the right, to preview and add to a track.
+ * The library, left of the track headers, in two tabs: Sounds, audio files
+ * for audio tracks, and Instruments, synths for instrument tracks. Like
+ * Logic's Library it follows the selected track, switching to the tab that
+ * suits it whenever a track of the other kind is selected.
  */
 export const LibraryPanel = () => {
     const { tracks, selectedTrackId, stopLibraryPreview } = useDaw();
-    const [categoryId, setCategoryId] = useState(LIBRARY_CATEGORIES[0]?.id);
 
-    const category = LIBRARY_CATEGORIES.find(({ id }) => id === categoryId);
-    const selectedTrack = tracks.find(({ id }) => id === selectedTrackId);
-    const targetTrack =
-        selectedTrack && !selectedTrack.isMaster ? selectedTrack : null;
+    const selectedTrack =
+        tracks.find(
+            ({ id, isMaster }) => id === selectedTrackId && !isMaster
+        ) ?? null;
+    const kind = selectedTrack?.kind ?? null;
+    const [tab, setTab] = useState<LibraryTab>(
+        kind ? getTabFor(kind) : "sounds"
+    );
+    const [followedKind, setFollowedKind] = useState(kind);
+
+    // Adjusted while rendering rather than in an effect, so it never shows
+    // the wrong tab for a frame.
+    if (kind !== followedKind) {
+        setFollowedKind(kind);
+
+        if (kind) {
+            setTab(getTabFor(kind));
+        }
+    }
 
     // A preview has nothing left to stop it once the library closes.
     useEffect(() => stopLibraryPreview, [stopLibraryPreview]);
 
     return (
         <aside className="flex w-96 shrink-0 flex-col border-r border-black/50 bg-surface shadow-[1px_0_0_oklch(1_0_0/0.04)]">
-            <div className="flex min-h-0 flex-1">
-                <nav className="flex w-36 shrink-0 flex-col border-r border-white/5">
-                    {/* As tall as the Tracks header, so their edges line up. */}
-                    <div className="flex h-11.5 shrink-0 items-center border-b px-3 shadow-[0_1px_0_oklch(0_0_0/0.3)]">
-                        <span className={SECTION_LABEL_CLASS}>Library</span>
-                    </div>
-
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                        <LibraryCategoryList
-                            categories={LIBRARY_CATEGORIES}
-                            selectedId={categoryId}
-                            onSelect={setCategoryId}
-                        />
-                    </div>
-                </nav>
-
-                <section className="flex min-w-0 flex-1 flex-col">
-                    <div className="flex h-11.5 shrink-0 items-center gap-2 border-b px-3 shadow-[0_1px_0_oklch(0_0_0/0.3)]">
-                        <span className={SECTION_LABEL_CLASS}>
-                            {category?.name ?? "Sounds"}
-                        </span>
-
-                        <span className="font-mono text-[10px] text-faint-foreground">
-                            {category?.sounds.length ?? 0}
-                        </span>
-                    </div>
-
-                    {/* The timeline canvas's shade, as the sounds go onto it. */}
-                    <div className="min-h-0 flex-1 overflow-y-auto bg-background">
-                        {category && category.sounds.length > 0 ? (
-                            <ul className="flex flex-col gap-0.5 p-1.5">
-                                {category.sounds.map((sound) => (
-                                    <LibrarySoundRow
-                                        key={sound.id}
-                                        sound={sound}
-                                        targetTrack={targetTrack}
-                                    />
-                                ))}
-                            </ul>
-                        ) : (
-                            <p className="p-4 text-xs text-faint-foreground">
-                                No sounds here yet.
-                            </p>
-                        )}
-                    </div>
-                </section>
+            {/* As tall as the Tracks header, so their edges line up. */}
+            <div className="flex h-11.5 shrink-0 items-center border-b px-2 shadow-[0_1px_0_oklch(0_0_0/0.3)]">
+                <SegmentedControl
+                    label="Library"
+                    value={tab}
+                    options={TAB_OPTIONS}
+                    onChange={setTab}
+                    className="w-full"
+                />
             </div>
 
-            <div className="flex h-8 shrink-0 items-center gap-2 border-t border-white/5 px-3 text-[11px] text-muted-foreground">
-                {targetTrack ? (
-                    <>
-                        <span>Adds to</span>
-
-                        <span
-                            aria-hidden
-                            className="size-2 shrink-0 rounded-full bg-(--track)"
-                            style={
-                                {
-                                    "--track": targetTrack.color,
-                                } as CSSProperties
-                            }
-                        />
-
-                        <span className="min-w-0 truncate font-medium text-foreground/85">
-                            {targetTrack.name}
-                        </span>
-
-                        <span className="ml-auto shrink-0 text-faint-foreground">
-                            at the playhead
-                        </span>
-                    </>
-                ) : (
-                    <span>Select a track to add sounds to it</span>
-                )}
-            </div>
+            {tab === "sounds" ? (
+                <SoundBrowser selectedTrack={selectedTrack} />
+            ) : (
+                <InstrumentBrowser selectedTrack={selectedTrack} />
+            )}
         </aside>
     );
 };
