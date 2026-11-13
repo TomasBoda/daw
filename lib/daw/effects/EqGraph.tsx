@@ -7,6 +7,7 @@ import {
     useState,
 } from "react";
 import * as Tone from "tone";
+import { cn } from "../../utils";
 
 const SPECTRUM_BINS = 2048;
 const SPECTRUM_SMOOTHING = 0.8;
@@ -18,6 +19,14 @@ const SPECTRUM_CEILING_DB = -10;
  * which has to show the whole range, also shows a change of a dB or two.
  */
 export const EQ_MAX_GAIN_DB = 12;
+
+/** The sound going in: neutral, so the track's colour marks the result. */
+const INPUT_FILL = "fill-white/14";
+/** The sound coming out, in the track's colour, dimmed and see-through. */
+const OUTPUT_FILL =
+    "fill-[color-mix(in_oklch,var(--track,var(--foreground))_30%,transparent)]";
+const OUTPUT_STROKE =
+    "stroke-[color-mix(in_oklch,var(--track,var(--foreground))_55%,transparent)]";
 
 const GRAPH_WIDTH = 560;
 /**
@@ -158,12 +167,8 @@ const createSpectrumPath = (spectrum: Float32Array, height: number) => {
     return `M0 ${height}L${points.join("L")}L${GRAPH_WIDTH} ${height}Z`;
 };
 
-/**
- * Analyses what `source` outputs, for the graph's spectrum. The engine
- * disconnects a processor's output when it rewires a chain, so pass the last
- * filter rather than that final node.
- */
-export const createSpectrumAnalyser = (source: Tone.ToneAudioNode) => {
+/** Analyses what `source` outputs, for one of the graph's spectra. */
+const createSpectrumAnalyser = (source: Tone.ToneAudioNode) => {
     const mono = new Tone.Mono();
     const analyser = new Tone.Analyser({
         type: "fft",
@@ -184,21 +189,69 @@ export const createSpectrumAnalyser = (source: Tone.ToneAudioNode) => {
     };
 };
 
+/** The level in dB of each frequency bin, going into an EQ and coming out. */
+export interface EqSpectra {
+    input: Float32Array;
+    output: Float32Array;
+}
+
+/**
+ * Analyses the sound before and after an EQ, for the graph's two spectra.
+ * `input` is the node the sound arrives at and `output` the last filter: the
+ * engine disconnects a processor's final node when it rewires a chain, which
+ * would take the analyser with it.
+ */
+export const createEqSpectra = (
+    input: Tone.ToneAudioNode,
+    output: Tone.ToneAudioNode
+) => {
+    const before = createSpectrumAnalyser(input);
+    const after = createSpectrumAnalyser(output);
+
+    return {
+        getSpectra: (): EqSpectra => ({
+            input: before.getSpectrum(),
+            output: after.getSpectrum(),
+        }),
+        dispose: () => {
+            before.dispose();
+            after.dispose();
+        },
+    };
+};
+
 interface EqGraphProps {
     /** Memoise these, as the curve is recalculated when they change. */
     bands: EqBand[];
     /** Undefined until the effect's audio side exists. */
-    getSpectrum: () => Float32Array | undefined;
+    getSpectra: () => EqSpectra | undefined;
     /** Draws over the curve, in the graph's own pixels. */
     children?: (scale: EqScale) => ReactNode;
 }
 
+interface LegendEntryProps {
+    label: string;
+    /** The swatch's fill, matching its spectrum. */
+    className: string;
+}
+
+const LegendEntry = ({ label, className }: LegendEntryProps) => (
+    <span className="flex items-center gap-1">
+        <span className={cn("size-1.5 rounded-[1px]", className)} />
+        {label}
+    </span>
+);
+
 /**
- * The EQ display: the summed response over the live spectrum. It fills the
- * height its editor leaves, so put it in a flex column above the knobs.
+ * The EQ display: the summed response over two live spectra. The sound going
+ * in is grey and the sound coming out is the track's colour (`--track`, which
+ * the effect's body sets), so what the EQ changed shows as the gap between
+ * them. Both are see-through, so neither hides the other. It fills the height
+ * its editor leaves, so put it in a flex column above the knobs.
  */
-export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
-    const spectrumRef = useRef<SVGPathElement>(null);
+export const EqGraph = ({ bands, getSpectra, children }: EqGraphProps) => {
+    const inputRef = useRef<SVGPathElement>(null);
+    const outputRef = useRef<SVGPathElement>(null);
     // Zero until the container mounts and is measured, before the first paint.
     const [height, setHeight] = useState(0);
     const scale = useMemo(() => createScale(height), [height]);
@@ -228,12 +281,16 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
         let frame = 0;
 
         const draw = () => {
-            const spectrum = getSpectrum();
+            const spectra = getSpectra();
 
-            if (spectrum && spectrumRef.current) {
-                spectrumRef.current.setAttribute(
+            if (spectra) {
+                inputRef.current?.setAttribute(
                     "d",
-                    createSpectrumPath(spectrum, height)
+                    createSpectrumPath(spectra.input, height)
+                );
+                outputRef.current?.setAttribute(
+                    "d",
+                    createSpectrumPath(spectra.output, height)
                 );
             }
 
@@ -243,7 +300,7 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
         frame = requestAnimationFrame(draw);
 
         return () => cancelAnimationFrame(frame);
-    }, [getSpectrum, height]);
+    }, [getSpectra, height]);
 
     return (
         <div
@@ -294,7 +351,11 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
                         />
                     ))}
 
-                    <path ref={spectrumRef} className="fill-white/12" />
+                    <path ref={inputRef} className={INPUT_FILL} />
+                    <path
+                        ref={outputRef}
+                        className={cn(OUTPUT_FILL, OUTPUT_STROKE)}
+                    />
 
                     <path
                         d={curvePath}
@@ -307,6 +368,17 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
                     {children?.(scale)}
                 </svg>
             )}
+
+            <div
+                aria-hidden
+                className="pointer-events-none absolute top-1.5 left-2 flex gap-2.5 font-mono text-[8px] leading-none text-faint-foreground"
+            >
+                <LegendEntry label="IN" className="bg-white/30" />
+                <LegendEntry
+                    label="OUT"
+                    className="bg-[color-mix(in_oklch,var(--track,var(--foreground))_70%,transparent)]"
+                />
+            </div>
         </div>
     );
 };

@@ -3,7 +3,7 @@ import { EFFECT_BODY_HEIGHT } from "@/lib/constants";
 import type { EffectEditorProps } from "@/lib/daw/effects/effect";
 import { getEffectDefinition } from "@/lib/daw/effects/registry";
 import { cn } from "@/lib/utils";
-import { useCallback } from "react";
+import { CSSProperties, useCallback } from "react";
 import { EffectKnob } from "./EffectKnob";
 import { KnobGrid } from "./KnobGrid";
 import type { EffectViewProps } from "./types";
@@ -44,7 +44,13 @@ export const EffectBody = ({ track, effect }: EffectViewProps) => {
                 "flex items-center justify-center overflow-hidden p-4",
                 effect.bypassed && "opacity-50"
             )}
-            style={{ height: EFFECT_BODY_HEIGHT }}
+            // Editors draw in the track's colour, as the EQs' spectrum does.
+            style={
+                {
+                    height: EFFECT_BODY_HEIGHT,
+                    "--track": track.color,
+                } as CSSProperties
+            }
         >
             <Editor
                 values={effect.values}

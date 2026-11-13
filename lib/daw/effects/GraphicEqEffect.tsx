@@ -19,9 +19,10 @@ import {
     smoothTo,
 } from "./effect";
 import {
-    createSpectrumAnalyser,
+    createEqSpectra,
     EQ_MAX_GAIN_DB,
     EqGraph,
+    type EqSpectra,
     type EqScale,
     type EqBand,
 } from "./EqGraph";
@@ -80,8 +81,8 @@ const params: Record<string, EffectParamSpec> = Object.fromEntries(
 );
 
 interface GraphicEqProcessor extends EffectProcessor {
-    /** The current level in dB of each frequency bin, after the EQ. */
-    getSpectrum: () => Float32Array;
+    /** The sound going into the EQ and coming out, for the graph. */
+    getSpectra: () => EqSpectra;
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -246,8 +247,8 @@ const GraphicEqEditor = ({
             })),
         [values]
     );
-    const getSpectrum = useCallback(
-        () => getProcessor()?.getSpectrum(),
+    const getSpectra = useCallback(
+        () => getProcessor()?.getSpectra(),
         [getProcessor]
     );
 
@@ -255,7 +256,7 @@ const GraphicEqEditor = ({
         // Stretches to the body's height, so the graph takes what the knobs
         // below leave.
         <div className="flex flex-col gap-2 self-stretch">
-            <EqGraph bands={bands} getSpectrum={getSpectrum}>
+            <EqGraph bands={bands} getSpectra={getSpectra}>
                 {(scale) =>
                     BAND_NUMBERS.map((band) => (
                         <BandPoint
@@ -317,10 +318,12 @@ export const GraphicEqEffect = defineEffect({
                 })
         );
         const output = new Tone.Gain();
-        const spectrum = createSpectrumAnalyser(filters[filters.length - 1]);
+        // Where the sound arrives, for the graph's spectrum of it.
+        const input = new Tone.Gain();
+        const spectra = createEqSpectra(input, filters[filters.length - 1]);
 
         const processor = createSerialProcessor(
-            [...filters, output],
+            [input, ...filters, output],
             (next) => {
                 filters.forEach((filter, index) => {
                     const band = getBandValues(next, index + 1);
@@ -334,10 +337,10 @@ export const GraphicEqEffect = defineEffect({
 
         return {
             ...processor,
-            getSpectrum: spectrum.getSpectrum,
+            getSpectra: spectra.getSpectra,
             dispose: () => {
                 processor.dispose();
-                spectrum.dispose();
+                spectra.dispose();
             },
         };
     },

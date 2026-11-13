@@ -9,10 +9,11 @@ import {
     smoothTo,
 } from "./effect";
 import {
-    createSpectrumAnalyser,
+    createEqSpectra,
     EQ_MAX_GAIN_DB,
     EqGraph,
     type EqBand,
+    type EqSpectra,
 } from "./EqGraph";
 
 const gainParam = (label: string) => ({
@@ -57,8 +58,8 @@ const params = {
 type EqualizerParam = keyof typeof params;
 
 interface EqualizerProcessor extends EffectProcessor<EqualizerParam> {
-    /** The current level in dB of each frequency bin, after the EQ. */
-    getSpectrum: () => Float32Array;
+    /** The sound going into the EQ and coming out, for the graph. */
+    getSpectra: () => EqSpectra;
 }
 
 interface BandProps {
@@ -103,8 +104,8 @@ const EqualizerEditor = ({
         ],
         [values]
     );
-    const getSpectrum = useCallback(
-        () => getProcessor()?.getSpectrum(),
+    const getSpectra = useCallback(
+        () => getProcessor()?.getSpectra(),
         [getProcessor]
     );
 
@@ -112,7 +113,7 @@ const EqualizerEditor = ({
         // Stretches to the body's height, so the graph takes what the knobs
         // below leave.
         <div className="flex flex-col gap-3 self-stretch">
-            <EqGraph bands={bands} getSpectrum={getSpectrum} />
+            <EqGraph bands={bands} getSpectra={getSpectra} />
 
             <div className="flex justify-between">
                 <Band title="Low">
@@ -143,6 +144,8 @@ export const EqualizerEffect = defineEffect({
         // Not Tone.Filter, which drives each filter's settings from a signal,
         // so the browser works out its coefficients for every sample. That
         // made each band cost about ten times as much CPU.
+        // Where the sound arrives, for the graph's spectrum of it.
+        const input = new Tone.Gain();
         const low = new Tone.BiquadFilter({
             type: "lowshelf",
             frequency: values.lowFrequency,
@@ -163,10 +166,10 @@ export const EqualizerEffect = defineEffect({
         });
 
         const output = new Tone.Gain();
-        const spectrum = createSpectrumAnalyser(high);
+        const spectra = createEqSpectra(input, high);
 
         const processor = createSerialProcessor<EqualizerParam>(
-            [low, mid, high, output],
+            [input, low, mid, high, output],
             (next) => {
                 smoothTo(low.frequency, next.lowFrequency);
                 smoothTo(low.gain, next.lowGain);
@@ -180,10 +183,10 @@ export const EqualizerEffect = defineEffect({
 
         return {
             ...processor,
-            getSpectrum: spectrum.getSpectrum,
+            getSpectra: spectra.getSpectra,
             dispose: () => {
                 processor.dispose();
-                spectrum.dispose();
+                spectra.dispose();
             },
         };
     },
