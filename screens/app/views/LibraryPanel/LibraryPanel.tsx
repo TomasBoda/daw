@@ -25,9 +25,10 @@ const getTabFor = (kind: TrackKind): LibraryTab =>
 export const LibraryPanel = () => {
     const { tracks, selectedTrackId, stopLibraryPreview } = useDaw();
 
+    // A bus, like the master, takes neither sounds nor an instrument.
     const selectedTrack =
         tracks.find(
-            ({ id, isMaster }) => id === selectedTrackId && !isMaster
+            ({ id, kind }) => id === selectedTrackId && kind !== "bus"
         ) ?? null;
     const kind = selectedTrack?.kind ?? null;
     const [tab, setTab] = useState<LibraryTab>(

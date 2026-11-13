@@ -31,6 +31,7 @@ import {
 import type { Loop } from "./timeline";
 import {
     createId,
+    getSoloedOutIds,
     type AudioRegion,
     type EffectInstance,
     type InstrumentInstance,
@@ -63,10 +64,11 @@ interface ActiveInstrument {
 }
 
 /**
- * A track's signal path: regions, or the instrument -> input -> effects ->
- * channel (fader).
+ * A track's signal path: regions, the instrument, or the tracks routed to a
+ * bus -> input -> effects -> channel (fader) -> its output bus's input.
  */
 interface TrackChannel {
+    /** Where a bus takes in the channels of the tracks routed to it. */
     input: Tone.Gain;
     /** An instrument track's instrument, feeding `input`. */
     instrument: ActiveInstrument | null;
@@ -75,12 +77,14 @@ interface TrackChannel {
     effects: Map<string, ActiveEffect>;
     /** The non-bypassed effects as currently wired, in order. */
     wiredChain: string;
-    /**
-     * A plain Volume on the master: Tone silences every Channel that isn't
-     * soloed, which would mute the whole mix whenever a track is soloed.
-     */
+    /** A plain Volume on the master, which has no pan. */
     channel: Tone.Channel | Tone.Volume;
-    /** The dB value last sent to the channel, including mute. */
+    /**
+     * The bus whose input the channel is wired to. Null until it is wired,
+     * and always on the master, which plays to the speakers.
+     */
+    outputId: string | null;
+    /** The dB value last sent to the channel, including mute and solo. */
     volume: number;
     /** The pan last sent to the channel. */
     pan: number;
@@ -135,8 +139,8 @@ const AUDITION_DELAY = 0.01;
 
 /**
  * Owns all Tone.js objects: one channel and effect chain per track, and the
- * streaming of each region's audio. Every track feeds the master track's
- * chain. React holds the song state and pushes it here with `syncTracks`. The
+ * streaming of each region's audio. Every track feeds its output bus's chain,
+ * and so in the end the master's. React holds the song state and pushes it here with `syncTracks`. The
  * transport lives here so the playhead can update every frame without
  * re-rendering the whole app.
  */
@@ -450,12 +454,26 @@ export class DawEngine {
         this.removeDeletedRegions(tracks);
         this.removeDeletedChannels(tracks);
 
+        // Every channel exists before any is routed, as a track's bus can
+        // come after it in the list.
+        for (const track of tracks) {
+            this.getChannel(track.id);
+        }
+
+        const soloedOut = getSoloedOutIds(tracks);
+
         for (const track of tracks) {
             const trackChannel = this.getChannel(track.id);
 
+            this.syncOutput(trackChannel, track);
+
             // Tone.Channel's own `mute` stores its state in the volume param,
-            // so moving a fader on a muted channel would unmute it.
-            const silent = track.muted || track.volume <= MIN_VOLUME_DB;
+            // so moving a fader on a muted channel would unmute it. Its solo
+            // would silence the buses a soloed track plays through.
+            const silent =
+                track.muted ||
+                track.volume <= MIN_VOLUME_DB ||
+                soloedOut.has(track.id);
             const volume = silent ? -Infinity : track.volume;
 
             if (trackChannel.volume !== volume) {
@@ -464,10 +482,6 @@ export class DawEngine {
             }
 
             if (trackChannel.channel instanceof Tone.Channel) {
-                if (trackChannel.channel.solo !== track.soloed) {
-                    trackChannel.channel.solo = track.soloed;
-                }
-
                 if (trackChannel.pan !== track.pan) {
                     trackChannel.channel.pan.linearRampTo(
                         track.pan,
@@ -812,13 +826,12 @@ export class DawEngine {
     }
 
     private createChannel(trackId: string) {
+        // Wired to its output bus by `syncOutput`, once every channel exists.
         const channel =
             trackId === MASTER_TRACK_ID
                 ? new Tone.Volume().toDestination()
                 : // Tone defaults to one channel, which would make every track mono.
-                  new Tone.Channel({ channelCount: 2 }).connect(
-                      this.getChannel(MASTER_TRACK_ID).input
-                  );
+                  new Tone.Channel({ channelCount: 2 });
         const meter = new Tone.Analyser({
             type: "waveform",
             size: METER_SAMPLES,
@@ -834,6 +847,7 @@ export class DawEngine {
             effects: new Map(),
             wiredChain: "",
             channel,
+            outputId: null,
             volume: 0,
             pan: 0,
             meter,
@@ -844,6 +858,36 @@ export class DawEngine {
         this.channels.set(trackId, trackChannel);
 
         return trackChannel;
+    }
+
+    /**
+     * Wires the track's channel to the bus it plays into. Changing it during
+     * playback moves the sound over at once.
+     */
+    private syncOutput(trackChannel: TrackChannel, track: Track) {
+        if (track.isMaster) {
+            return;
+        }
+
+        // A bus that doesn't exist, which the app never lets happen, would
+        // leave the track unheard.
+        const outputId =
+            track.outputId !== null && this.channels.has(track.outputId)
+                ? track.outputId
+                : MASTER_TRACK_ID;
+
+        if (trackChannel.outputId === outputId) {
+            return;
+        }
+
+        const { channel, meter } = trackChannel;
+
+        // Everything, rather than only the old bus, which may be gone
+        // already. That takes the meter's tap with it.
+        channel.disconnect();
+        channel.connect(meter);
+        channel.connect(this.getChannel(outputId).input);
+        trackChannel.outputId = outputId;
     }
 
     /** Builds, updates or swaps the instrument feeding the track's input. */
@@ -998,13 +1042,6 @@ export class DawEngine {
                 processor.dispose()
             );
             trackChannel.input.dispose();
-
-            // Disposing a soloed channel drops it from Tone's solo list without
-            // telling the others, which would stay silent. Unsoloing does.
-            if (trackChannel.channel instanceof Tone.Channel) {
-                trackChannel.channel.solo = false;
-            }
-
             trackChannel.channel.dispose();
             trackChannel.meter.dispose();
             this.channels.delete(trackId);

@@ -125,10 +125,10 @@ export const StartDialog = () => {
                 className="gap-4 overflow-hidden p-0 sm:max-w-104"
             >
                 <DialogHeader className="px-5 pt-5">
-                    <DialogTitle>Start</DialogTitle>
+                    <DialogTitle>Get started</DialogTitle>
                     <DialogDescription>
                         {hasRecent
-                            ? "Pick up where you left off, open another project or start a new one."
+                            ? "Open a recent project, or start a new one."
                             : "Open a project or start a new one."}
                     </DialogDescription>
                 </DialogHeader>

@@ -12,6 +12,7 @@ import { VolumeSlider } from "../TrackControls/VolumeSlider";
 import { EffectSlots } from "./EffectSlots";
 import { FaderScale } from "./FaderScale";
 import { InstrumentSlot } from "./InstrumentSlot";
+import { OutputSlot } from "./OutputSlot";
 
 interface ChannelStripProps {
     track: Track;
@@ -21,6 +22,11 @@ interface ChannelStripProps {
      * instrument row, so their controls line up.
      */
     hasInstrumentRow?: boolean;
+    /**
+     * The name of the bus the track plays into, for its output slot. Only
+     * the name, so a change to another track doesn't re-render the strip.
+     */
+    outputName?: string;
     /**
      * The effects panel shows the effects itself, and only ever holds the
      * selected track, so its strip has no slots and no selection highlight.
@@ -39,6 +45,7 @@ export const ChannelStrip = memo(function ChannelStrip({
     track,
     isSelected = false,
     hasInstrumentRow = false,
+    outputName = "",
     isInEffectsPanel = false,
     onDragStart,
     isDragged = false,
@@ -71,6 +78,7 @@ export const ChannelStrip = memo(function ChannelStrip({
                         track={track}
                         isBelowInstrument={hasInstrumentRow}
                     />
+                    <OutputSlot track={track} outputName={outputName} />
                 </div>
             )}
 

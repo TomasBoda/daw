@@ -1,22 +1,26 @@
 import { getInstrumentDefinition } from "@/lib/daw/instruments/registry";
 import { cn } from "@/lib/utils";
-import { AudioLines, Piano } from "lucide-react";
+import { AudioLines, Merge, Piano } from "lucide-react";
 import type { TrackControlProps } from "./types";
 
 interface TrackKindIconProps extends TrackControlProps {
     className?: string;
 }
 
-/** Tells audio and instrument tracks apart. The master shows none. */
+/** Tells audio, instrument and bus tracks apart. The master shows none. */
 export const TrackKindIcon = ({ track, className }: TrackKindIconProps) => {
     if (track.isMaster) {
         return null;
     }
 
-    const Icon = track.kind === "instrument" ? Piano : AudioLines;
-    const title = track.instrument
-        ? `Instrument track: ${getInstrumentDefinition(track.instrument.type).name}`
-        : "Audio track";
+    const Icon = { audio: AudioLines, instrument: Piano, bus: Merge }[
+        track.kind
+    ];
+    const title = {
+        audio: "Audio track",
+        instrument: `Instrument track: ${track.instrument ? getInstrumentDefinition(track.instrument.type).name : ""}`,
+        bus: "Bus track",
+    }[track.kind];
 
     return (
         <span

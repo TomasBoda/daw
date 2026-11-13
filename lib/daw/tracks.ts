@@ -99,9 +99,11 @@ export interface InstrumentInstance {
 
 /**
  * An audio track plays audio regions. An instrument track plays its
- * instrument, which it always has. The master counts as an audio track.
+ * instrument, which it always has. A bus plays the tracks routed to it, so
+ * they can share its effects and fader, and holds no regions. The master is a
+ * bus too: the last one, which plays to the speakers.
  */
-export type TrackKind = "audio" | "instrument";
+export type TrackKind = "audio" | "instrument" | "bus";
 
 export interface Track {
     id: string;
@@ -121,7 +123,13 @@ export interface Track {
     muted: boolean;
     soloed: boolean;
     isImporting: boolean;
-    /** Every track feeds the master, which never holds regions of its own. */
+    /**
+     * The bus this track plays into: a bus track's id, or the master's, which
+     * every new track starts on. Null only for the master, which plays to
+     * the speakers. Buses never form a loop (see `canOutputTo`).
+     */
+    outputId: string | null;
+    /** The bus every track ends up in, always last in the list. */
     isMaster: boolean;
 }
 
@@ -142,6 +150,7 @@ const createTrack = (id: string, name: string): Track => ({
     muted: false,
     soloed: false,
     isImporting: false,
+    outputId: MASTER_TRACK_ID,
     isMaster: false,
 });
 
@@ -150,20 +159,111 @@ export const INITIAL_TRACKS: Track[] = [
     {
         ...createTrack(MASTER_TRACK_ID, "Master"),
         color: MASTER_TRACK_COLOR,
+        kind: "bus",
         volume: DEFAULT_MASTER_VOLUME_DB,
+        outputId: null,
         isMaster: true,
     },
 ];
 
 /**
- * Whether a track can't be heard because it's muted, or because another track
- * is soloed and it isn't. Its regions are drawn faded, as in Logic.
+ * The buses a track's sound passes through on its way to the speakers, nearest
+ * first, ending with the master. It stops at a bus that is missing or already
+ * passed, which the app never lets happen.
+ */
+export const getOutputPath = (track: Track, tracks: Track[]) => {
+    const path: Track[] = [];
+    let outputId = track.outputId;
+
+    while (outputId !== null) {
+        const bus = tracks.find(({ id }) => id === outputId);
+
+        if (!bus || bus === track || path.includes(bus)) {
+            break;
+        }
+
+        path.push(bus);
+        outputId = bus.outputId;
+    }
+
+    return path;
+};
+
+/**
+ * Whether `track` may play into `bus`: any bus but itself, and but one that
+ * plays into it, which would feed its sound back into itself.
+ */
+export const canOutputTo = (track: Track, bus: Track, tracks: Track[]) =>
+    !track.isMaster &&
+    bus.kind === "bus" &&
+    bus !== track &&
+    !getOutputPath(bus, tracks).includes(track);
+
+/** The buses a track can play into, the master first, as output menus list them. */
+export const getOutputOptions = (track: Track, tracks: Track[]) => {
+    const buses = tracks.filter((bus) => canOutputTo(track, bus, tracks));
+
+    return [
+        ...buses.filter(({ isMaster }) => isMaster),
+        ...buses.filter(({ isMaster }) => !isMaster),
+    ];
+};
+
+/** Worked out once for each version of the song, which never changes in place. */
+const soloedOutIds = new WeakMap<Track[], Set<string>>();
+
+/**
+ * The tracks that soloing silences. A soloed track is heard along with every
+ * bus it passes through, and a soloed bus along with every track that plays
+ * into it, as in Logic. The master is never silenced. Tone's own solo can't
+ * do this: it silences every channel that isn't soloed, buses included.
+ */
+export const getSoloedOutIds = (tracks: Track[]) => {
+    const known = soloedOutIds.get(tracks);
+
+    if (known) {
+        return known;
+    }
+
+    const soloedOut = new Set<string>();
+
+    if (tracks.some(({ isMaster, soloed }) => !isMaster && soloed)) {
+        const paths = new Map(
+            tracks.map((track) => [track.id, getOutputPath(track, tracks)])
+        );
+        const heard = new Set<string>();
+
+        for (const track of tracks) {
+            const path = paths.get(track.id) ?? [];
+
+            if (track.soloed) {
+                heard.add(track.id);
+                path.forEach(({ id }) => heard.add(id));
+            } else if (path.some(({ soloed }) => soloed)) {
+                heard.add(track.id);
+            }
+        }
+
+        for (const track of tracks) {
+            if (!track.isMaster && !heard.has(track.id)) {
+                soloedOut.add(track.id);
+            }
+        }
+    }
+
+    soloedOutIds.set(tracks, soloedOut);
+
+    return soloedOut;
+};
+
+/**
+ * Whether a track can't be heard: it or a bus it passes through is muted, or
+ * soloing silences it. Its regions are drawn faded, as in Logic.
  */
 export const isTrackSilenced = (track: Track, tracks: Track[]) =>
     track.muted ||
-    (!track.isMaster &&
-        !track.soloed &&
-        tracks.some(({ isMaster, soloed }) => !isMaster && soloed));
+    getSoloedOutIds(tracks).has(track.id) ||
+    getOutputPath(track, tracks).some(({ muted }) => muted);
 
 /** Creates a track with no audio that sits at `index` in the track list. */
 export const createEmptyTrack = (id: string, index: number) =>
@@ -180,12 +280,30 @@ export const createInstrumentTrack = (
     instrument,
 });
 
+/** Creates a bus, which plays into the master until it's routed elsewhere. */
+export const createBusTrack = (id: string, name: string): Track => ({
+    ...createTrack(id, name),
+    kind: "bus",
+});
+
+/** The first of "Bus 1", "Bus 2"… that no track is called yet. */
+export const getNewBusName = (tracks: Track[]) => {
+    const names = new Set(tracks.map(({ name }) => name));
+    let number = 1;
+
+    while (names.has(`Bus ${number}`)) {
+        number++;
+    }
+
+    return `Bus ${number}`;
+};
+
 /**
  * Whether a track can take regions from a track of `kind`. Regions keep to
- * their own kind of track, and the master holds none.
+ * their own kind of track, and buses, the master among them, hold none.
  */
 export const canHoldRegions = (track: Track, kind: TrackKind) =>
-    !track.isMaster && track.kind === kind;
+    track.kind !== "bus" && track.kind === kind;
 
 /** The kind of track a region belongs on. */
 export const getRegionTrackKind = (region: Region): TrackKind =>

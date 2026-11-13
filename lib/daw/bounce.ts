@@ -6,7 +6,13 @@ import {
     WAV_BIT_DEPTHS,
 } from "../constants";
 import type { AudioFormat } from "./audioEncoding";
-import type { AudioRegion, EffectInstance, Track } from "./tracks";
+import {
+    getOutputPath,
+    getSoloedOutIds,
+    type AudioRegion,
+    type EffectInstance,
+    type Track,
+} from "./tracks";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
 import type { InstrumentProcessor } from "./instruments/instrument";
@@ -59,10 +65,17 @@ export const getSongEnd = (tracks: Track[]) =>
         )
     );
 
-const isSilent = (track: Track, isAnyTrackSoloed: boolean) =>
+const isSilent = (track: Track, tracks: Track[]) =>
     track.muted ||
     track.volume <= MIN_VOLUME_DB ||
-    (isAnyTrackSoloed && !track.isMaster && !track.soloed);
+    getSoloedOutIds(tracks).has(track.id);
+
+/** Whether any of a track reaches the master: it, and every bus on its way. */
+const isHeard = (track: Track, tracks: Track[]) =>
+    !isSilent(track, tracks) &&
+    getOutputPath(track, tracks).every(
+        (bus) => bus.isMaster || !isSilent(bus, tracks)
+    );
 
 interface OfflineGraph {
     nodes: Tone.ToneAudioNode[];
@@ -161,19 +174,22 @@ const buildGraph = (
     const { start, end } = span;
     const graph: OfflineGraph = { nodes: [], processors: [], runs: [] };
     const master = tracks.find(({ isMaster }) => isMaster) as Track;
-    const isAnyTrackSoloed = tracks.some(
-        ({ isMaster, soloed }) => !isMaster && soloed
-    );
     const masterInput = new Tone.Gain();
     const masterFader = new Tone.Volume(
-        isSilent(master, false) ? -Infinity : master.volume
+        isSilent(master, tracks) ? -Infinity : master.volume
     ).toDestination();
+    /** Each track's input and fader, the master's apart. */
+    const channels = new Map<
+        string,
+        { input: Tone.Gain; fader: Tone.Channel }
+    >();
 
     graph.nodes.push(masterInput, masterFader);
     connectChain(graph, masterInput, master.effects, masterFader);
 
+    // Every channel first, as a track's bus can come after it in the list.
     for (const track of tracks) {
-        if (track.isMaster || isSilent(track, isAnyTrackSoloed)) {
+        if (track.isMaster || !isHeard(track, tracks)) {
             continue;
         }
 
@@ -183,10 +199,24 @@ const buildGraph = (
             channelCount: 2,
             volume: track.volume,
             pan: track.pan,
-        }).connect(masterInput);
+        });
 
+        channels.set(track.id, { input, fader });
         graph.nodes.push(input, fader);
         connectChain(graph, input, track.effects, fader);
+    }
+
+    for (const track of tracks) {
+        const channel = channels.get(track.id);
+
+        if (!channel) {
+            continue;
+        }
+
+        const { input, fader } = channel;
+
+        // Into its bus, which is heard too, or else the master.
+        fader.connect(channels.get(track.outputId ?? "")?.input ?? masterInput);
         playInstrument(graph, track, input, span, bpm);
 
         for (const region of track.regions) {

@@ -86,10 +86,13 @@ import {
 import {
     INITIAL_TRACKS,
     canHoldRegions,
+    canOutputTo,
+    createBusTrack,
     type AudioRegion,
     createEmptyTrack,
     createId,
     createInstrumentTrack,
+    getNewBusName,
     getNoteKey,
     getRegionTrackKind,
     type EffectInstance,
@@ -311,6 +314,16 @@ type DawContextType = {
      * `instrumentType`, or the default instrument.
      */
     addTrack: (kind: TrackKind, instrumentType?: string) => void;
+    /**
+     * Routes a track into a bus, or the master. Like Track Color, it applies
+     * to every selected track that may play into that bus.
+     */
+    setTrackOutput: (trackId: string, outputId: string) => void;
+    /**
+     * Adds a bus under a track, or the lowest selected one, routes them all
+     * into it and selects it, to mix and treat them as one.
+     */
+    routeToNewBus: (trackId: string) => void;
     /**
      * Adds a track right below with the same settings and effects but no
      * regions, and selects it.
@@ -1062,21 +1075,83 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         ? current.length - 1
                         : lowestSelected + 1;
 
+                const added = {
+                    audio: () => createEmptyTrack(id, current.length - 1),
+                    instrument: () =>
+                        createInstrumentTrack(
+                            id,
+                            createInstrumentInstance(instrumentType),
+                            getInstrumentDefinition(instrumentType).name
+                        ),
+                    bus: () => createBusTrack(id, getNewBusName(current)),
+                }[kind]();
+
                 return [
                     ...current.slice(0, index),
-                    kind === "instrument"
-                        ? createInstrumentTrack(
-                              id,
-                              createInstrumentInstance(instrumentType),
-                              getInstrumentDefinition(instrumentType).name
-                          )
-                        : createEmptyTrack(id, current.length - 1),
+                    added,
                     ...current.slice(index),
                 ];
             });
             setSelection(selectOnly(id, null));
         },
         [selection.trackIds]
+    );
+
+    const setTrackOutput = useCallback(
+        (trackId: string, outputId: string) => {
+            const ids = getAffectedIds(trackId);
+
+            setTracks((current) => {
+                const bus = current.find(({ id }) => id === outputId);
+
+                if (!bus) {
+                    return current;
+                }
+
+                // A selected bus can't play into itself, nor into a bus
+                // that plays into it, so those stay as they are.
+                return current.map((track) =>
+                    ids.has(track.id) &&
+                    track.outputId !== outputId &&
+                    canOutputTo(track, bus, current)
+                        ? { ...track, outputId }
+                        : track
+                );
+            });
+        },
+        [getAffectedIds]
+    );
+
+    const routeToNewBus = useCallback(
+        (trackId: string) => {
+            const ids = getAffectedIds(trackId);
+            const id = createId("track");
+
+            setTracks((current) => {
+                const lowest = current.findLastIndex(
+                    (track) => !track.isMaster && ids.has(track.id)
+                );
+
+                if (lowest === -1) {
+                    return current;
+                }
+
+                const routed = current.map((track) =>
+                    ids.has(track.id) && !track.isMaster
+                        ? { ...track, outputId: id }
+                        : track
+                );
+
+                return [
+                    ...routed.slice(0, lowest + 1),
+                    // It plays into the master, so it can't close a loop.
+                    createBusTrack(id, getNewBusName(current)),
+                    ...routed.slice(lowest + 1),
+                ];
+            });
+            setSelection(selectOnly(id, null));
+        },
+        [getAffectedIds]
     );
 
     // Like Track Color, it changes every selected instrument track.
@@ -1159,7 +1234,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 ...(track.instrument ? [track.instrument.id] : []),
             ]);
 
-            setTracks((current) => current.filter(({ id }) => id !== trackId));
+            // The tracks a deleted bus played go on to wherever it went.
+            setTracks((current) =>
+                current.flatMap((each) => {
+                    if (each.id === trackId) {
+                        return [];
+                    }
+
+                    return each.outputId === trackId
+                        ? [{ ...each, outputId: track.outputId }]
+                        : [each];
+                })
+            );
             setOpenEffectIds((current) =>
                 current.filter((id) => !windowIds.has(id))
             );
@@ -1315,6 +1401,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
         if (track.isMaster) {
             setNotice("Regions can't be placed on the master track");
+
+            return true;
+        }
+
+        if (track.kind === "bus") {
+            setNotice("Regions can't be placed on a bus track");
 
             return true;
         }
@@ -2623,6 +2715,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 setSelection(selectOnly(duplicate.id, null));
             },
             addTrack,
+            setTrackOutput,
+            routeToNewBus,
             importAudio: (trackId, file) =>
                 placeAudio(
                     trackId,
@@ -2640,6 +2734,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
                 if (track.isMaster) {
                     setNotice("Regions can't be placed on the master track");
+
+                    return;
+                }
+
+                if (track.kind === "bus") {
+                    setNotice("Sounds can't go on a bus track");
 
                     return;
                 }
@@ -3161,6 +3261,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         deleteSelection,
         splitSelectedRegion,
         addTrack,
+        setTrackOutput,
+        routeToNewBus,
         setTrackInstrument,
     ]);
 

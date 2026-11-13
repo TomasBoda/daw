@@ -11,6 +11,7 @@ const STRIP_WIDTH = 96;
 export const MixerPanel = () => {
     const { tracks, selectedTrackIds } = useDaw();
     const hasInstrumentRow = tracks.some(({ kind }) => kind === "instrument");
+    const trackNames = new Map(tracks.map(({ id, name }) => [id, name]));
     const scrollerRef = useRef<HTMLDivElement>(null);
     const firstStripRef = useRef<HTMLDivElement>(null);
     const { drag, startDrag } = useTrackDrag({
@@ -39,6 +40,7 @@ export const MixerPanel = () => {
                             track={track}
                             isSelected={selectedTrackIds.includes(track.id)}
                             hasInstrumentRow={hasInstrumentRow}
+                            outputName={trackNames.get(track.outputId ?? "")}
                         />
                     </div>
                 ) : (
@@ -51,6 +53,7 @@ export const MixerPanel = () => {
                             track={track}
                             isSelected={selectedTrackIds.includes(track.id)}
                             hasInstrumentRow={hasInstrumentRow}
+                            outputName={trackNames.get(track.outputId ?? "")}
                             isDragged={drag?.trackId === track.id}
                             onDragStart={startDrag}
                         />

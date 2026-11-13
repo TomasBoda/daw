@@ -20,6 +20,7 @@ import {
 import { createNote, HIGHEST_PITCH, LOWEST_PITCH } from "./midi";
 import type { Loop } from "./timeline";
 import {
+    canOutputTo,
     createId,
     type EffectInstance,
     getRegionTrackKind,
@@ -41,8 +42,8 @@ import {
  */
 export const MANIFEST_PATH = "project.json";
 const FORMAT_NAME = "daw-project";
-/** 2 added instrument tracks, 3 MIDI regions. */
-const FORMAT_VERSION = 3;
+/** 2 added instrument tracks, 3 MIDI regions, 4 bus tracks and outputs. */
+const FORMAT_VERSION = 4;
 const ARCHIVE_AUDIO_FOLDER = "audio";
 
 /**
@@ -138,6 +139,16 @@ export const createManifest = (
             muted: track.muted,
             soloed: track.soloed,
             isMaster: track.isMaster,
+            // IDs aren't saved, so a track names its bus by its place in
+            // this list. The master, which has none, is left out.
+            output: track.isMaster
+                ? undefined
+                : tracks.findIndex(({ id, isMaster }) =>
+                      // A bus that is missing would be the master.
+                      tracks.some((bus) => bus.id === track.outputId)
+                          ? id === track.outputId
+                          : isMaster
+                  ),
             effects: track.effects.map(({ type, values, bypassed }) => ({
                 type,
                 values,
@@ -312,7 +323,9 @@ const readKind = (value: unknown): TrackKind => {
         return "audio";
     }
 
-    return value === "audio" || value === "instrument" ? value : failInvalid();
+    return value === "audio" || value === "instrument" || value === "bus"
+        ? value
+        : failInvalid();
 };
 
 /** Projects saved before tempo could change don't have one. */
@@ -487,7 +500,8 @@ export const readProjectManifest = (text: string): OpenedProject => {
     const readTrack = (value: unknown): Track => {
         const raw = asRecord(value);
         const isMaster = asBoolean(raw.isMaster);
-        const kind = isMaster ? "audio" : readKind(raw.kind);
+        // The master is a bus, which projects from before buses don't say.
+        const kind = isMaster ? "bus" : readKind(raw.kind);
 
         return {
             id: isMaster ? MASTER_TRACK_ID : createId("track"),
@@ -507,14 +521,52 @@ export const readProjectManifest = (text: string): OpenedProject => {
             muted: asBoolean(raw.muted),
             soloed: asBoolean(raw.soloed),
             isImporting: false,
+            // Set below, once every track has its ID.
+            outputId: isMaster ? null : MASTER_TRACK_ID,
             isMaster,
         };
     };
 
-    const tracks = asArray(manifest.tracks).map(readTrack);
+    const rawTracks = asArray(manifest.tracks);
+    const tracks = rawTracks.map(readTrack);
     const masters = tracks.filter(({ isMaster }) => isMaster);
 
     if (masters.length !== 1) {
+        return failInvalid();
+    }
+
+    // A track names its bus by its place in the file. Projects from before
+    // buses name none, so every track plays into the master.
+    rawTracks.forEach((value, index) => {
+        const { output } = asRecord(value);
+        const track = tracks[index];
+
+        if (track.isMaster || output === undefined) {
+            return;
+        }
+
+        const bus = tracks[asNumber(output)];
+
+        if (bus?.kind !== "bus" || bus === track) {
+            return failInvalid();
+        }
+
+        track.outputId = bus.id;
+    });
+
+    // Only checked now that every output is set: buses playing into each
+    // other in a loop would be silent.
+    if (
+        tracks.some(
+            (track) =>
+                !track.isMaster &&
+                !canOutputTo(
+                    track,
+                    tracks.find(({ id }) => id === track.outputId) as Track,
+                    tracks
+                )
+        )
+    ) {
         return failInvalid();
     }
 

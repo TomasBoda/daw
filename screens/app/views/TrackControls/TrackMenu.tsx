@@ -20,11 +20,13 @@ import {
     LoaderCircle,
     Palette,
     Piano,
+    Route,
     Trash2,
     Upload,
 } from "lucide-react";
 import { ChangeEvent, useRef } from "react";
 import { InstrumentRadioItems } from "../InstrumentView/InstrumentRadioItems";
+import { OutputMenuItems } from "./OutputMenuItems";
 import type { TrackControlProps } from "./types";
 
 /** Opens on hover beside the menu, like Track Color, to swap the instrument. */
@@ -92,9 +94,22 @@ const TrackColorMenu = ({ track }: TrackControlProps) => {
     );
 };
 
+/** Opens on hover beside the menu, to route the track into a bus. */
+const TrackOutputMenu = ({ track }: TrackControlProps) => (
+    <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+            <Route />
+            Output
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent className="w-44">
+            <OutputMenuItems track={track} />
+        </DropdownMenuSubContent>
+    </DropdownMenuSub>
+);
+
 /**
  * The track's ⋯ menu: importing audio (or the instrument, on an instrument
- * track), duplicating, colour and deleting.
+ * track; a bus has neither), duplicating, colour, output and deleting.
  */
 export const TrackMenu = ({ track }: TrackControlProps) => {
     const { importAudio, duplicateTrack, requestTrackRemoval } =
@@ -160,6 +175,7 @@ export const TrackMenu = ({ track }: TrackControlProps) => {
                         Duplicate Track
                     </DropdownMenuItem>
                     <TrackColorMenu track={track} />
+                    <TrackOutputMenu track={track} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         onClick={() => requestTrackRemoval(track.id)}

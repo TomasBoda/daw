@@ -8,7 +8,7 @@ import {
 import { useDaw } from "@/hooks/useDaw";
 import { useTrackDrag } from "@/hooks/useTrackDrag";
 import { TRACK_HEIGHT } from "@/lib/constants";
-import { AudioLines, Piano, Plus } from "lucide-react";
+import { AudioLines, Merge, Piano, Plus } from "lucide-react";
 import { RefObject, useEffect, useRef } from "react";
 import { SidebarTrack } from "./SidebarTrack";
 
@@ -41,6 +41,10 @@ const AddTrackMenu = () => {
                 <DropdownMenuItem onClick={() => addTrack("instrument")}>
                     <Piano />
                     Instrument Track
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => addTrack("bus")}>
+                    <Merge />
+                    Bus Track
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
