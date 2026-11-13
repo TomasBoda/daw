@@ -58,7 +58,7 @@ export const SegmentedControl = <T extends string | number>({
             role="radiogroup"
             aria-label={label}
             className={cn(
-                "grid auto-cols-fr grid-flow-col gap-0.5 rounded-lg bg-display p-0.5 ring-1 ring-white/6",
+                "grid auto-cols-fr grid-flow-col gap-0.5 rounded-lg well p-[3px]",
                 className
             )}
             onKeyDown={handleKeyDown}
@@ -75,7 +75,7 @@ export const SegmentedControl = <T extends string | number>({
                         tabIndex={isChecked ? 0 : -1}
                         disabled={option.disabled}
                         title={option.title}
-                        className="h-7 rounded-md px-2 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground disabled:pointer-events-none disabled:opacity-35 aria-checked:bg-accent aria-checked:text-foreground aria-checked:shadow-[0_1px_2px_oklch(0_0_0/0.4),inset_0_1px_0_oklch(1_0_0/0.06)]"
+                        className="h-7 rounded-md px-2 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-white/7 hover:text-foreground disabled:pointer-events-none disabled:opacity-35 aria-checked:lit aria-checked:hover:bg-[oklch(0.35_0_0)]"
                         onClick={() => onChange(option.value)}
                     >
                         {option.label}

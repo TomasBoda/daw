@@ -15,7 +15,7 @@ export const PianoRollPanel = () => {
         <div
             // Shrinks like the mixer in a short window, before the track
             // lanes get too small.
-            className="flex min-h-72 w-full flex-col border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            className="flex min-h-72 w-full flex-col border-t bg-surface"
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {track?.kind === "instrument" ? (

@@ -1,5 +1,6 @@
 import { PROJECT_EXTENSION } from "../constants";
 import type { AudioFormat } from "./audioEncoding";
+import { MANIFEST_PATH } from "./project";
 
 interface PickerType {
     description: string;
@@ -97,6 +98,30 @@ export const requestFileAccess = async (handle: FileSystemHandle) => {
         !requestPermission ||
         (await requestPermission.call(handle, READ_AND_WRITE)) === "granted"
     );
+};
+
+/**
+ * Whether a remembered project is still where it was. A folder or file that
+ * was moved or deleted says so. One the page may not read until the user
+ * allows it again can't be checked, so it counts as there, and opening it
+ * finds out.
+ */
+export const isProjectStillThere = async (
+    handle: FileSystemDirectoryHandle | FileSystemFileHandle
+) => {
+    try {
+        if (handle.kind === "directory") {
+            await handle.getFileHandle(MANIFEST_PATH);
+        } else {
+            await handle.getFile();
+        }
+
+        return true;
+    } catch (error) {
+        return !(
+            error instanceof DOMException && error.name === "NotFoundError"
+        );
+    }
 };
 
 /** A remembered project's name: its folder's, or its file's without `.daw`. */

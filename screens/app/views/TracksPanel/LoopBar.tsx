@@ -112,7 +112,7 @@ export const LoopBar = () => {
             {shownLoop && (
                 <div
                     data-slot="loop"
-                    className="absolute inset-y-0.5 cursor-grab rounded-[3px] bg-loop/85 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)] ring-1 ring-black/40 active:cursor-grabbing"
+                    className="absolute inset-y-0.5 cursor-grab rounded-xs bg-loop shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] ring-1 ring-black/40 active:cursor-grabbing"
                     style={{
                         left: shownLoop.start * pixelsPerSecond,
                         width:

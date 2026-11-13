@@ -35,7 +35,7 @@ export const PianoRollRuler = ({
 
     return (
         <div
-            className="sticky top-0 z-20 h-6 shrink-0 cursor-pointer border-b bg-surface shadow-[0_1px_0_oklch(0_0_0/0.3)] select-none"
+            className="sticky top-0 z-20 h-6 shrink-0 cursor-pointer border-b bg-surface select-none"
             style={getRulerTicksStyle(bpm, pixelsPerSecond)}
             onPointerDown={(event) => {
                 if (event.button !== 0) {
@@ -53,7 +53,7 @@ export const PianoRollRuler = ({
             ).map((bar) => (
                 <span
                     key={bar}
-                    className="absolute inset-y-0 flex items-start border-l border-white/14 pt-0.5 pl-1.5 font-mono text-[10px] leading-none font-medium text-muted-foreground"
+                    className="absolute inset-y-0 flex items-start border-l border-white/14 pt-1 pl-1.5 font-mono text-[10px] leading-none text-muted-foreground"
                     style={{ left: bar * secondsPerBar * pixelsPerSecond }}
                 >
                     {bar + 1}
@@ -65,7 +65,7 @@ export const PianoRollRuler = ({
                     key={region.id}
                     title={region.name}
                     className={cn(
-                        "absolute bottom-0 h-1.5 rounded-t-[2px] bg-(--track)",
+                        "absolute bottom-0 h-1.5 rounded-t-xs bg-(--track)",
                         selectedRegionIds.includes(region.id)
                             ? "h-2 shadow-[inset_0_0_0_1px_white]"
                             : "opacity-80"

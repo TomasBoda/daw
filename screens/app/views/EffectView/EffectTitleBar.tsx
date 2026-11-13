@@ -22,9 +22,9 @@ const PowerButton = ({ track, effect }: EffectViewProps) => {
             aria-label={`Bypass ${definition.name}`}
             aria-pressed={effect.bypassed}
             title="Bypass"
+            // Bright while the effect is on, faint once bypassed.
             className={cn(
-                !effect.bypassed &&
-                    "text-primary drop-shadow-[0_0_4px_var(--primary)] hover:text-primary"
+                effect.bypassed ? "text-faint-foreground" : "text-foreground"
             )}
             // Keeps a draggable title bar from starting a drag.
             onPointerDown={(event) => event.stopPropagation()}

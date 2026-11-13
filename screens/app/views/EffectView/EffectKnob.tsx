@@ -109,7 +109,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                         cx={20}
                         cy={20}
                         r={11.5}
-                        className="fill-muted stroke-black/40"
+                        className="fill-accent stroke-black/50"
                         strokeWidth={1}
                     />
 
@@ -125,7 +125,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                             r={16}
                             pathLength={100}
                             strokeDasharray={`${ARC_LENGTH} 100`}
-                            className="stroke-white/10"
+                            className="stroke-white/11"
                         />
                         <circle
                             cx={20}
@@ -133,7 +133,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                             r={16}
                             pathLength={100}
                             strokeDasharray={`${position * ARC_LENGTH} 100`}
-                            className="stroke-primary"
+                            className="stroke-foreground/90"
                         />
                     </g>
 
@@ -150,7 +150,7 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
                 </svg>
             </div>
 
-            <span className="font-mono text-[10px] whitespace-nowrap text-foreground/90">
+            <span className="font-mono text-[10px] whitespace-nowrap text-foreground/85">
                 {spec.format(value)}
             </span>
         </div>

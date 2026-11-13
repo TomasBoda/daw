@@ -72,18 +72,51 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
         coveredStart: HEADER_HEIGHT,
     });
 
-    // Keeps a newly added track in view once the list overflows.
+    // Another song starts at its top left, at bar 1 and its first track.
     useEffect(() => {
-        if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        scrollRef.current?.scrollTo({ top: 0, left: 0 });
+    }, [daw.songKey, scrollRef]);
+
+    const trackCount = useRef(daw.tracks.length);
+
+    // A track that was just added, duplicated or imported is selected. The
+    // view only moves if that track is out of sight, and then just far enough
+    // to show it, so adding one never loses the user's place.
+    useEffect(() => {
+        const scroller = scrollRef.current;
+        const hasGrown = daw.tracks.length > trackCount.current;
+
+        trackCount.current = daw.tracks.length;
+
+        if (!scroller || !hasGrown) {
+            return;
         }
-    }, [daw.tracks.length, scrollRef]);
+
+        const index = daw.tracks.findIndex(
+            ({ id }) => id === daw.selectedTrackId
+        );
+
+        if (index === -1) {
+            return;
+        }
+
+        // Within the rows, which show below the sticky header.
+        const top = index * TRACK_HEIGHT;
+        const viewHeight = scroller.clientHeight - HEADER_HEIGHT;
+
+        if (top < scroller.scrollTop) {
+            scroller.scrollTop = top;
+        } else if (top + TRACK_HEIGHT > scroller.scrollTop + viewHeight) {
+            scroller.scrollTop = top + TRACK_HEIGHT - viewHeight;
+        }
+    }, [daw.tracks, daw.selectedTrackId, scrollRef]);
 
     return (
-        <div className="sticky left-0 z-30 flex w-68 shrink-0 flex-col border-r border-black/50 bg-surface shadow-[1px_0_0_oklch(1_0_0/0.04)]">
-            <div className="sticky top-0 z-10 flex h-11.5 shrink-0 items-center justify-between border-b bg-surface pr-1.5 pl-3 shadow-[0_1px_0_oklch(0_0_0/0.3)]">
+        <div className="sticky left-0 z-30 flex w-68 shrink-0 flex-col border-r bg-surface">
+            {/* Above the rows' fader caps (z-10), which scroll under it. */}
+            <div className="sticky top-0 z-20 flex h-11.5 shrink-0 items-center justify-between border-b bg-surface pr-2 pl-4">
                 <span className="flex items-baseline gap-2">
-                    <span className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+                    <span className="label-caps text-muted-foreground">
                         Tracks
                     </span>
 
@@ -110,7 +143,7 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
             {drag && (
                 <div
                     aria-hidden
-                    className="pointer-events-none absolute inset-x-0 z-20 h-0.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]"
+                    className="pointer-events-none absolute inset-x-0 z-20 h-0.5 drop-line"
                     style={{
                         top:
                             HEADER_HEIGHT + drag.targetIndex * TRACK_HEIGHT - 1,

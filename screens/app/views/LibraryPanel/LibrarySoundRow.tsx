@@ -30,7 +30,7 @@ export const LibrarySoundRow = ({
         <li
             className={cn(
                 "group flex h-11 items-center gap-1 rounded-md pr-1 pl-1 transition-colors",
-                status ? "bg-white/5.5" : "hover:bg-white/3"
+                status ? "bg-white/6" : "hover:bg-white/3.5"
             )}
         >
             <Button
@@ -40,7 +40,7 @@ export const LibrarySoundRow = ({
                     status ? `Stop ${sound.name}` : `Play ${sound.name}`
                 }
                 title={status ? "Stop the preview" : "Play a preview"}
-                className={cn(status && "text-primary hover:text-primary")}
+                className={cn(status && "text-foreground")}
                 onClick={() =>
                     status
                         ? daw.stopLibraryPreview()
@@ -70,7 +70,7 @@ export const LibrarySoundRow = ({
                     <span className="truncate">{sound.name}</span>
 
                     {status === "playing" && (
-                        <AudioLines className="size-3 shrink-0 animate-pulse text-primary" />
+                        <AudioLines className="size-3 shrink-0 animate-pulse text-play" />
                     )}
                 </span>
 

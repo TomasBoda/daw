@@ -34,7 +34,7 @@ export const InstrumentTitleBar = ({
         <DeviceTitleBar
             title={title ?? name}
             leading={
-                <span className="flex size-6 shrink-0 items-center justify-center text-primary">
+                <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
                     <Piano className="size-3.5" />
                 </span>
             }
@@ -42,7 +42,7 @@ export const InstrumentTitleBar = ({
         >
             <InstrumentMenu
                 track={track}
-                className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/7 hover:text-foreground aria-expanded:bg-white/9 aria-expanded:text-foreground"
             >
                 <ChevronsUpDown className="size-3.5" />
             </InstrumentMenu>

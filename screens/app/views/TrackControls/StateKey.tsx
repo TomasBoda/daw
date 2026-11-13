@@ -9,7 +9,7 @@ interface StateKeyProps {
     onClick: () => void;
 }
 
-/** A small square key that lights up, like Logic's Mute and Solo. */
+/** A small square key that lights up in its state's colour, like Logic's. */
 export const StateKey = ({
     label,
     letter,
@@ -23,13 +23,13 @@ export const StateKey = ({
         aria-pressed={isOn}
         title={label}
         className={cn(
-            "flex size-5 items-center justify-center rounded-lg text-[10px] leading-none font-bold transition-colors outline-none",
+            "flex size-5 items-center justify-center rounded-sm text-[10px] leading-none font-semibold transition-colors outline-none",
             isOn
                 ? cn(
-                      "text-black/80 shadow-[inset_0_1px_0_oklch(1_0_0/0.35)]",
+                      "text-black/85 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)]",
                       onClassName
                   )
-                : "bg-white/6 text-muted-foreground ring-1 ring-white/[0.07] hover:bg-white/10 hover:text-foreground"
+                : "bg-white/6 text-muted-foreground ring-1 ring-white/8 ring-inset hover:bg-white/11 hover:text-foreground"
         )}
         onClick={onClick}
     >

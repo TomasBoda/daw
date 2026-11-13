@@ -49,7 +49,7 @@ export const BpmField = () => {
             maxLength={3}
             aria-label="Tempo in beats per minute"
             title={`Type a tempo from ${MIN_BPM} to ${MAX_BPM}, or use the up and down arrows`}
-            className="-mx-1 w-12 rounded-lg bg-transparent px-1 text-center text-primary outline-none hover:bg-white/5 focus:bg-primary/12 focus:ring-1 focus:ring-primary/50"
+            className="-mx-1 w-11 rounded-sm bg-transparent px-1 text-center outline-none hover:bg-white/6 focus:bg-white/10 focus:ring-1 focus:ring-white/25"
             value={draft ?? bpm}
             onChange={handleChange}
             onFocus={(event) => event.target.select()}

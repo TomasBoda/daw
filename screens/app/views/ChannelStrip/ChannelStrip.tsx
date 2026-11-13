@@ -48,8 +48,8 @@ export const ChannelStrip = memo(function ChannelStrip({
     return (
         <div
             className={cn(
-                "relative flex w-24 shrink-0 flex-col items-center gap-2.5 border-r border-black/40 px-2 pt-3 pb-2.5 shadow-[1px_0_0_oklch(1_0_0/0.03)] transition-opacity select-none",
-                isSelected && "bg-white/4.5",
+                "relative flex w-24 shrink-0 flex-col items-center gap-2.5 border-r px-2 pt-3 pb-2.5 transition-opacity select-none",
+                isSelected && "bg-white/5",
                 isDragged && "opacity-45"
             )}
             style={{ "--track": track.color } as CSSProperties}
@@ -63,13 +63,6 @@ export const ChannelStrip = memo(function ChannelStrip({
                 onDragStart?.(event, track);
             }}
         >
-            {isSelected && (
-                <span
-                    aria-hidden
-                    className="absolute inset-x-0 top-0 h-0.5 bg-primary shadow-[0_0_8px_var(--primary)]"
-                />
-            )}
-
             {!isInEffectsPanel && (
                 <div className="flex w-full flex-col gap-1">
                     {/* Every strip keeps the row, so their controls line up. */}
@@ -88,7 +81,7 @@ export const ChannelStrip = memo(function ChannelStrip({
                 </span>
             </div>
 
-            <span className="rounded-lg bg-display px-1.5 py-0.5 font-mono text-[10px] text-foreground/85 ring-1 ring-white/6">
+            <span className="rounded-sm well px-1.5 py-0.75 font-mono text-[10px] leading-none text-foreground/85">
                 {formatVolume(track.volume)}
             </span>
 
@@ -103,10 +96,18 @@ export const ChannelStrip = memo(function ChannelStrip({
 
             <MuteSoloButtons track={track} />
 
-            <div className="flex w-full items-center justify-center rounded-lg bg-[color-mix(in_oklch,var(--track)_26%,transparent)] px-1.5 py-1 ring-1 ring-[color-mix(in_oklch,var(--track)_40%,transparent)]">
+            {/* The name plate carries the track colour, solid once selected. */}
+            <div
+                className={cn(
+                    "flex h-5.5 w-full items-center justify-center rounded-sm px-1.5 transition-colors",
+                    isSelected
+                        ? "bg-(--track) text-black/85"
+                        : "bg-[color-mix(in_oklch,var(--track)_20%,transparent)] ring-1 ring-[color-mix(in_oklch,var(--track)_32%,transparent)] ring-inset"
+                )}
+            >
                 <TrackName
                     track={track}
-                    className="min-w-0 truncate text-[11px] font-semibold"
+                    className="min-w-0 truncate text-[11px] font-medium"
                 />
             </div>
         </div>

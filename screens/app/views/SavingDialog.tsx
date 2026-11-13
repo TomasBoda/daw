@@ -1,7 +1,10 @@
 import { useDaw } from "@/hooks/useDaw";
 import { BusyDialog } from "./BusyDialog";
 
-/** Shows a save that takes more than a moment, counting audio it copies. */
+/**
+ * Shows a save that takes more than a moment, with a bar for the audio files
+ * it copies into the project's folder, when it copies any.
+ */
 export const SavingDialog = () => {
     const daw = useDaw();
     const progress = daw.saveProgress;
@@ -9,19 +12,11 @@ export const SavingDialog = () => {
     return (
         <BusyDialog
             open={daw.isSaving}
-            title="Saving…"
-            description={
-                progress ? (
-                    <>
-                        Copying audio{" "}
-                        <span className="font-mono">
-                            {Math.min(progress.copied + 1, progress.total)} of{" "}
-                            {progress.total}
-                        </span>
-                    </>
-                ) : (
-                    "Writing the project."
-                )
+            label="Saving project"
+            title={daw.projectName}
+            step={progress ? "Copying audio files" : "Writing the project"}
+            progress={
+                progress && { done: progress.copied, total: progress.total }
             }
         />
     );

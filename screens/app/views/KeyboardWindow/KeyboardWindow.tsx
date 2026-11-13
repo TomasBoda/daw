@@ -251,6 +251,7 @@ export const KeyboardWindow = ({ stackIndex }: KeyboardWindowProps) => {
                     span={SHOWN_SPAN}
                     labels={labels}
                     pressed={pressed}
+                    color={track?.color}
                     isDisabled={!track}
                     onPress={(pitch) => press(POINTER_SOURCE, pitch)}
                     onSlide={(pitch) => press(POINTER_SOURCE, pitch)}

@@ -237,7 +237,7 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
     return (
         <div
             ref={measureRef}
-            className="relative min-h-0 flex-1 overflow-hidden rounded-md bg-display shadow-[inset_0_1px_3px_oklch(0_0_0/0.5)] ring-1 ring-white/6"
+            className="relative min-h-0 flex-1 overflow-hidden rounded-md well"
             style={{ width: GRAPH_WIDTH }}
         >
             {height > 0 && (
@@ -266,13 +266,14 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
                         />
                     ))}
 
-                    <path ref={spectrumRef} className="fill-primary/18" />
+                    <path ref={spectrumRef} className="fill-white/12" />
 
                     <path
                         d={curvePath}
                         fill="none"
-                        strokeWidth={2}
-                        className="pointer-events-none stroke-primary drop-shadow-[0_0_4px_var(--primary)]"
+                        strokeWidth={1.75}
+                        strokeLinejoin="round"
+                        className="pointer-events-none stroke-foreground"
                     />
 
                     {children?.(scale)}

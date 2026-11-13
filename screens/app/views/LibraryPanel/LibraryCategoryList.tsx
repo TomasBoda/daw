@@ -30,8 +30,8 @@ export const LibraryCategoryList = ({
                     className={cn(
                         "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
                         id === selectedId
-                            ? "bg-primary/16 text-primary"
-                            : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                            ? "bg-white/9 text-foreground"
+                            : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
                     )}
                     onClick={() => onSelect(id)}
                 >
@@ -41,7 +41,7 @@ export const LibraryCategoryList = ({
                         {name}
                     </span>
 
-                    <span className="font-mono text-[10px] opacity-70">
+                    <span className="font-mono text-[10px] text-faint-foreground">
                         {count}
                     </span>
                 </button>

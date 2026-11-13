@@ -14,7 +14,7 @@ export const InstrumentDevice = ({ track }: InstrumentDeviceProps) => (
     <div
         role="group"
         aria-label={`${track.name} instrument`}
-        className="shrink-0 overflow-hidden rounded-lg bg-card text-card-foreground shadow-[0_2px_8px_oklch(0_0_0/0.35)] ring-1 ring-white/8"
+        className="shrink-0 overflow-hidden rounded-lg bg-card text-card-foreground shadow-[0_1px_3px_oklch(0_0_0/0.4)] ring-1 ring-white/8"
     >
         <InstrumentTitleBar track={track} />
         <InstrumentBody track={track} />

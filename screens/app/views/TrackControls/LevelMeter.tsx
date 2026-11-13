@@ -12,6 +12,13 @@ const toPosition = (level: number) =>
 
 const colorStops = `var(--meter-low) ${toPosition(-12) * 100}%, var(--meter-mid) ${toPosition(-3) * 100}%, var(--meter-high) ${toPosition(0) * 100}%`;
 
+/**
+ * Cuts the fill into LED-like segments. A mask, so it leaves the fill's
+ * `clip-path`, which carries the level, alone.
+ */
+const getSegmentMask = (orientation: LevelMeterProps["orientation"]) =>
+    `repeating-linear-gradient(to ${orientation === "vertical" ? "top" : "right"}, black 0 2px, transparent 2px 3px)`;
+
 const getClipPath = (
     position: number,
     orientation: LevelMeterProps["orientation"]
@@ -59,8 +66,8 @@ export const LevelMeter = ({
         <div
             aria-hidden
             className={cn(
-                "overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.05)]",
-                orientation === "vertical" ? "w-1.5" : "h-0.75 w-full"
+                "overflow-hidden rounded-[1px] bg-black/55 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.06)]",
+                orientation === "vertical" ? "w-2" : "h-0.75 w-full"
             )}
         >
             <div
@@ -69,6 +76,7 @@ export const LevelMeter = ({
                 className="size-full"
                 style={{
                     backgroundImage: `linear-gradient(to ${orientation === "vertical" ? "top" : "right"}, ${colorStops})`,
+                    maskImage: getSegmentMask(orientation),
                     clipPath: getClipPath(0, orientation),
                 }}
             />

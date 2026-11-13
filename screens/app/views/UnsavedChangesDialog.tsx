@@ -45,7 +45,7 @@ export const UnsavedChangesDialog = () => {
                 initialFocus={saveRef}
                 className="gap-5 overflow-hidden p-0 sm:max-w-104"
             >
-                <DialogHeader className="px-6 pt-6">
+                <DialogHeader className="px-5 pt-5">
                     <DialogTitle>
                         Save changes to &ldquo;{shown.projectName}&rdquo;?
                     </DialogTitle>
@@ -55,7 +55,7 @@ export const UnsavedChangesDialog = () => {
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex items-center gap-3 border-t bg-surface/60 px-6 py-4">
+                <div className="flex items-center gap-2 border-t bg-black/15 px-5 py-3.5">
                     <Button
                         variant="ghost"
                         className="mr-auto"
@@ -68,7 +68,7 @@ export const UnsavedChangesDialog = () => {
                     </Button>
                     <Button
                         ref={saveRef}
-                        className="px-4"
+                        className="px-3.5"
                         onClick={daw.saveAndContinue}
                     >
                         Save

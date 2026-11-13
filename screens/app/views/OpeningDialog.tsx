@@ -3,9 +3,9 @@ import { useState } from "react";
 import { BusyDialog } from "./BusyDialog";
 
 /**
- * Shows a project opening that takes more than a moment, at startup too,
- * counting the audio files decoded so far. It can't be dismissed, since the
- * song is replaced once the audio has loaded.
+ * Shows a project opening that takes more than a moment, with a bar for the
+ * audio files loaded so far. It can't be dismissed, since the song is
+ * replaced once the audio has loaded.
  */
 export const OpeningDialog = () => {
     const daw = useDaw();
@@ -22,25 +22,11 @@ export const OpeningDialog = () => {
     return (
         <BusyDialog
             open={opening !== null}
-            title={
-                <>
-                    Opening
-                    <br />
-                    &ldquo;{name}&rdquo;
-                </>
-            }
-            description={
-                total > 0 ? (
-                    <>
-                        Loading audio{" "}
-                        <span className="font-mono">
-                            {Math.min(loaded + 1, total)} of {total}
-                        </span>
-                    </>
-                ) : (
-                    "Reading the project."
-                )
-            }
+            label="Opening project"
+            title={name}
+            // Until the project is read, how much audio it has isn't known.
+            step={total > 0 ? "Loading audio files" : "Reading the project"}
+            progress={total > 0 ? { done: loaded, total } : null}
         />
     );
 };

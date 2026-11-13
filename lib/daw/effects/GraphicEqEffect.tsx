@@ -193,12 +193,12 @@ const BandPoint = ({
             <circle
                 r={8}
                 strokeWidth={1.5}
-                className="fill-display stroke-primary transition-colors group-hover:fill-primary/30 group-active:fill-primary"
+                className="fill-display stroke-foreground transition-colors group-hover:fill-accent group-active:fill-foreground"
             />
             <text
                 textAnchor="middle"
                 dominantBaseline="central"
-                className="pointer-events-none fill-primary font-mono text-[9px] font-semibold group-active:fill-display"
+                className="pointer-events-none fill-foreground font-mono text-[9px] font-medium group-active:fill-display"
             >
                 {band}
             </text>

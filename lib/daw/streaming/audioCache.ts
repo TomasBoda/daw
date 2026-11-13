@@ -402,6 +402,26 @@ const getEntryInfo = async (
 };
 
 /**
+ * Deletes the whole cache, in use or not, so the app's storage starts over.
+ * Nothing may be reading from it, so the caller empties the song first. It
+ * reloads the page after, as this module has already found the cache to be
+ * there and wouldn't set it up again.
+ */
+export const clearAudioCache = async () => {
+    if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) {
+        return;
+    }
+
+    try {
+        await (await getRoot()).removeEntry(CACHE_FOLDER, { recursive: true });
+    } catch (error) {
+        if (!isNotFound(error)) {
+            throw error;
+        }
+    }
+};
+
+/**
  * Deletes entries no project has used for weeks, and older ones first while
  * the cache takes most of the browser's storage quota. Entries in `inUse`,
  * or being written, are kept.

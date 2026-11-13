@@ -29,7 +29,7 @@ export const BounceDialog = () => {
             <DialogContent
                 className={cn("gap-5 overflow-hidden p-0 sm:max-w-120")}
             >
-                <DialogHeader className="px-6 pt-6">
+                <DialogHeader className="px-5 pt-5">
                     <DialogTitle>Bounce</DialogTitle>
 
                     <DialogDescription>

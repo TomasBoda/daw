@@ -18,7 +18,7 @@ export const StatusArea = () => {
         return (
             <div
                 role="status"
-                className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-destructive/12 py-1 pr-3 pl-2 text-[12px] text-destructive ring-1 ring-destructive/25"
+                className="flex h-8.5 min-w-0 items-center gap-2 rounded-lg bg-destructive/10 pr-3 pl-2.5 text-[12px] text-destructive ring-1 ring-destructive/20 ring-inset"
             >
                 <CircleAlert className="size-3.5 shrink-0" />
                 <span className="truncate">{daw.notice}</span>
@@ -33,10 +33,10 @@ export const StatusArea = () => {
     return (
         <div
             role="status"
-            className="flex items-center gap-1.5 rounded-full bg-muted py-1 pr-3 pl-2 text-[12px] text-muted-foreground ring-1 ring-white/6"
+            className="flex h-8.5 shrink-0 items-center gap-2 rounded-lg well pr-3 pl-2.5 text-[12px] text-muted-foreground"
         >
             {daw.status !== "error" && (
-                <LoaderCircle className="size-3.5 animate-spin text-primary" />
+                <LoaderCircle className="size-3.5 animate-spin" />
             )}
             {statusMessage}
         </div>

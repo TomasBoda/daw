@@ -80,10 +80,10 @@ export const EffectSlot = ({
     return (
         <div
             className={cn(
-                "flex h-5 shrink-0 items-center rounded-lg text-[10px] font-semibold ring-1 transition-colors",
+                "flex h-5 shrink-0 items-center rounded-sm text-[10px] font-medium ring-1 transition-colors ring-inset",
                 effect.bypassed
-                    ? "bg-white/4 text-faint-foreground ring-white/6"
-                    : "bg-primary/20 text-[oklch(0.9_0.06_293)] ring-primary/30 hover:bg-primary/26"
+                    ? "text-faint-foreground ring-white/7"
+                    : "bg-white/9 text-foreground/90 ring-white/9 hover:bg-white/13"
             )}
         >
             <SlotPowerButton

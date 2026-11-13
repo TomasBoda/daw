@@ -42,6 +42,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         loop,
         selectedTrackIds,
         addMidiRegion,
+        songKey,
     } = useDaw();
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
         DEFAULT_PIXELS_PER_SECOND
@@ -60,9 +61,30 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
     const zoomRef = useRef(DEFAULT_PIXELS_PER_SECOND);
     const timelineSecondsRef = useRef(timelineSeconds);
 
-    useEffect(() => {
+    // Before paint, as fitting a new song reads it just below.
+    useLayoutEffect(() => {
         timelineSecondsRef.current = timelineSeconds;
     }, [timelineSeconds]);
+
+    // A song that just replaced another (opened, or new) is shown whole:
+    // zoomed out until its timeline fills the view, as far as zoom goes.
+    // Otherwise a short song opened after a long one would keep the long
+    // one's zoom, and leave the view half empty. Only then, so the zoom
+    // stays the user's while they work on a song.
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const fitsView = clampPixelsPerSecond(
+            (scroller.clientWidth - SIDEBAR_WIDTH) / timelineSecondsRef.current
+        );
+
+        zoomRef.current = fitsView;
+        setPixelsPerSecond(fitsView);
+    }, [songKey, scrollRef]);
     /** The moment of the song to keep under the pointer once zoomed. */
     const zoomAnchor = useRef<{ seconds: number; offset: number } | null>(null);
 
@@ -197,7 +219,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                         {loop && (
                             <div
                                 aria-hidden
-                                className="pointer-events-none absolute inset-y-0 border-x border-loop/20 bg-loop/[0.035]"
+                                className="pointer-events-none absolute inset-y-0 border-x border-loop/25 bg-loop/4"
                                 style={{
                                     left: loop.start * pixelsPerSecond,
                                     width:
@@ -212,7 +234,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                                 className={cn(
                                     "relative h-20 border-b border-white/5",
                                     selectedTrackIds.includes(track.id) &&
-                                        "bg-white/2.5"
+                                        "bg-white/3"
                                 )}
                             >
                                 {track.regions.map((region) => (
@@ -228,7 +250,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                         {marquee && (
                             <div
                                 aria-hidden
-                                className="pointer-events-none absolute z-10 rounded-[2px] border border-primary/70 bg-primary/12"
+                                className="pointer-events-none absolute z-10 marquee"
                                 style={marquee}
                             />
                         )}

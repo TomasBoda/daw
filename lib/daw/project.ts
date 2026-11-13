@@ -1,6 +1,7 @@
 import { inflateSync, strToU8, Zip, ZipPassThrough } from "fflate";
 import {
     DEFAULT_BPM,
+    MASTER_TRACK_COLOR,
     MASTER_TRACK_ID,
     MAX_BPM,
     MAX_PAN,
@@ -8,6 +9,7 @@ import {
     MIN_BPM,
     MIN_PAN,
     MIN_STRETCH,
+    TRACK_COLORS,
 } from "../constants";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
 import {
@@ -42,6 +44,22 @@ const FORMAT_NAME = "daw-project";
 /** 2 added instrument tracks, 3 MIDI regions. */
 const FORMAT_VERSION = 3;
 const ARCHIVE_AUDIO_FOLDER = "audio";
+
+/**
+ * The track palette before the redesign, with the name each colour has in
+ * today's palette, so projects saved with it open in the new colours.
+ */
+const FORMER_TRACK_COLORS: Record<string, string> = {
+    "oklch(0.76 0.13 75)": "Orange",
+    "oklch(0.74 0.11 210)": "Teal",
+    "oklch(0.74 0.14 150)": "Green",
+    "oklch(0.7 0.14 300)": "Purple",
+    "oklch(0.7 0.15 25)": "Red",
+    "oklch(0.7 0.12 255)": "Blue",
+    "oklch(0.76 0.12 180)": "Teal",
+    "oklch(0.72 0.14 345)": "Pink",
+};
+const FORMER_MASTER_TRACK_COLOR = "oklch(0.7 0.02 275)";
 
 export interface Song {
     tracks: Track[];
@@ -452,6 +470,20 @@ export const readProjectManifest = (text: string): OpenedProject => {
         return restoreInstrumentInstance(type, asRecord(raw.values));
     };
 
+    // A colour from the palette before the redesign becomes today's.
+    const readColor = (value: unknown) => {
+        const color = asString(value);
+
+        if (color === FORMER_MASTER_TRACK_COLOR) {
+            return MASTER_TRACK_COLOR;
+        }
+
+        return (
+            TRACK_COLORS.find(({ name }) => name === FORMER_TRACK_COLORS[color])
+                ?.value ?? color
+        );
+    };
+
     const readTrack = (value: unknown): Track => {
         const raw = asRecord(value);
         const isMaster = asBoolean(raw.isMaster);
@@ -460,7 +492,7 @@ export const readProjectManifest = (text: string): OpenedProject => {
         return {
             id: isMaster ? MASTER_TRACK_ID : createId("track"),
             name: asString(raw.name),
-            color: asString(raw.color),
+            color: readColor(raw.color),
             kind,
             instrument:
                 kind === "instrument" ? readInstrument(raw.instrument) : null,

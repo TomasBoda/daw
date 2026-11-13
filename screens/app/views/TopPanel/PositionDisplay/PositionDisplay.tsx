@@ -11,7 +11,7 @@ const BarsCell = () => {
     const daw = useDaw();
 
     return (
-        <DisplayCell label="Bar" className="w-22">
+        <DisplayCell label="Bar" className="w-21">
             {formatBarsBeats(position, daw.bpm)}
         </DisplayCell>
     );
@@ -21,7 +21,7 @@ const ClockCell = () => {
     const position = usePlayhead();
 
     return (
-        <DisplayCell label="Time" className="w-30">
+        <DisplayCell label="Time" className="w-28">
             {formatClock(position)}
         </DisplayCell>
     );
@@ -41,7 +41,7 @@ const SignatureCell = () => (
 
 /** The song position and tempo, styled like a hardware display. */
 export const PositionDisplay = () => (
-    <div className="flex h-11 items-stretch rounded-lg bg-display py-1 shadow-[inset_0_1px_3px_oklch(0_0_0/0.6)] ring-1 ring-white/6">
+    <div className="flex h-10 items-stretch rounded-lg well py-1">
         <BarsCell />
         <ClockCell />
         <TempoCell />

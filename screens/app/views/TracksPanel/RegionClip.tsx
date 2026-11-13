@@ -28,7 +28,7 @@ import { useSnap } from "./useSnap";
  * waveform, so selecting never makes a region look bigger.
  */
 const SELECTED_REGION_OUTLINE =
-    "after:pointer-events-none after:absolute after:inset-0 after:rounded-[4px] after:ring-[1.5px] after:ring-white after:ring-inset";
+    "after:pointer-events-none after:absolute after:inset-0 after:rounded-[3px] after:ring-[1.5px] after:ring-white after:ring-inset";
 
 interface RegionClipProps {
     track: Track;

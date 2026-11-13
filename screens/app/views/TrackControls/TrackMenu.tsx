@@ -80,7 +80,7 @@ const TrackColorMenu = ({ track }: TrackControlProps) => {
                         >
                             <span
                                 aria-hidden
-                                className="size-3 shrink-0 rounded-full shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] ring-1 ring-black/40"
+                                className="size-2.5 shrink-0 rounded-full ring-1 ring-black/30"
                                 style={{ backgroundColor: value }}
                             />
                             {name}

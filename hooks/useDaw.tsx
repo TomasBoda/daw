@@ -31,13 +31,15 @@ import {
     type SaveProgress,
 } from "@/lib/daw/projectFolder";
 import {
+    forgetProject,
     recallProject,
     rememberProject,
     type RememberedProject,
 } from "@/lib/daw/projectMemory";
+import { clearAudioCache } from "@/lib/daw/streaming/audioCache";
 import { isTextEntry, withTimeout } from "@/lib/utils";
 import {
-    canAccessFile,
+    isProjectStillThere,
     canSaveProjectFolders,
     downloadArchiveFile,
     getHandleProjectName,
@@ -88,7 +90,6 @@ import {
     createEmptyTrack,
     createId,
     createInstrumentTrack,
-    createNewSongTracks,
     getNoteKey,
     getRegionTrackKind,
     type EffectInstance,
@@ -147,6 +148,12 @@ type DawContextType = {
      * request to show the same region again from the last one.
      */
     pianoRollRequest: PianoRollRequest | null;
+    /**
+     * Changes whenever another song replaces the open one (New, Open and the
+     * empty song at startup), so views can start over: the tracks scroll back
+     * to the top left and zoom out to fit.
+     */
+    songKey: number;
     /** The sound and instrument library, left of the track headers. */
     isLibraryOpen: boolean;
     toggleLibrary: () => void;
@@ -187,13 +194,30 @@ type DawContextType = {
     /** Starts an empty project, asking first if there are unsaved changes. */
     newProject: () => void;
     /**
-     * The last open project's name while the browser needs a click to open
-     * its file again, as it usually does after a reload.
+     * Whether a new project is waiting to be told which tracks it starts
+     * with. Until then its song is just the master.
      */
-    projectToReopen: string | null;
-    /** Asks for the file and opens it, or starts empty if refused or gone. */
-    reopenProject: () => void;
-    declineReopenProject: () => void;
+    isNewProjectDialogOpen: boolean;
+    /** Gives the new project its tracks: audio tracks first, then instrument. */
+    createNewProject: (audioTracks: number, instrumentTracks: number) => void;
+    /**
+     * Whether the app has just opened and is asking what to work on: the
+     * recent project, another one, or a new one.
+     */
+    isStartDialogOpen: boolean;
+    /**
+     * The name of the project that was last opened or saved to a folder,
+     * while the start dialog can offer it: it is still where it was, as far
+     * as the browser will say before the user allows it to be read again.
+     */
+    recentProjectName: string | null;
+    /** Asks for the recent project's file, straight from a click, and opens it. */
+    openRecentProject: () => void;
+    /** Goes from the start dialog on to the New Project dialog. */
+    chooseNewProject: () => void;
+    /** Whether the New Project dialog came from the start dialog. */
+    canReturnToStart: boolean;
+    returnToStart: () => void;
     /**
      * What unsaved changes are holding up, such as "start a new project",
      * while the user decides whether to save them.
@@ -212,6 +236,19 @@ type DawContextType = {
     trackPendingRemoval: Track | null;
     confirmTrackRemoval: () => void;
     cancelTrackRemoval: () => void;
+    /**
+     * Where File → Clear Audio Cache… is: asking for confirmation, or
+     * clearing, which ends in a reload.
+     */
+    cacheClear: "asking" | "clearing" | null;
+    requestCacheClear: () => void;
+    cancelCacheClear: () => void;
+    /**
+     * Deletes all the decoded audio the app keeps in the browser, forgets the
+     * recent project and starts the app over. The open song is closed first,
+     * as it plays from that audio, so unsaved changes are lost.
+     */
+    confirmCacheClear: () => void;
     /** The rate audio plays at, which bounces default to. */
     getSampleRate: () => number;
     /** The main selected track: the one the effects panel, paste and Delete use. */
@@ -616,6 +653,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [status, setStatus] = useState<DawStatus>("loading");
     const [notice, setNotice] = useState<string | null>(null);
     const [selection, setSelection] = useState<Selection>(selectOnly(null));
+    const [songKey, setSongKey] = useState(0);
+    const [isNewProjectDialogOpen, setIsNewProjectDialogOpen] = useState(false);
     const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
     const [loop, setLoop] = useState<Loop | null>(null);
     const [bpm, setBpm] = useState(DEFAULT_BPM);
@@ -650,7 +689,15 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const latestLoad = useRef(0);
     /** Resolves the open Save As dialog's question with a name, or null. */
     const answerSaveAs = useRef<((name: string | null) => void) | null>(null);
-    const [projectToReopen, setProjectToReopen] =
+    /**
+     * True from the app opening until a project is opened or created. The
+     * start dialog shows meanwhile, or the New Project dialog it leads to.
+     */
+    const [isStarting, setIsStarting] = useState(false);
+    const [cacheClear, setCacheClear] = useState<"asking" | "clearing" | null>(
+        null
+    );
+    const [recentProject, setRecentProject] =
         useState<ReopenableProject | null>(null);
     const [isBounceDialogOpen, setBounceDialogOpen] = useState(false);
     const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(
@@ -1002,21 +1049,34 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         (kind: TrackKind, instrumentType = DEFAULT_INSTRUMENT_TYPE) => {
             const id = createId("track");
 
-            // Inserted before the master, which always stays last.
-            setTracks((current) => [
-                ...current.slice(0, -1),
-                kind === "instrument"
-                    ? createInstrumentTrack(
-                          id,
-                          createInstrumentInstance(instrumentType),
-                          getInstrumentDefinition(instrumentType).name
-                      )
-                    : createEmptyTrack(id, current.length - 1),
-                current[current.length - 1],
-            ]);
+            setTracks((current) => {
+                // Right under the selection, as in Logic: below the lowest
+                // selected track. With only the master selected it goes
+                // above the master, which always stays last.
+                const lowestSelected = current.findLastIndex(
+                    (track) =>
+                        !track.isMaster && selection.trackIds.includes(track.id)
+                );
+                const index =
+                    lowestSelected === -1
+                        ? current.length - 1
+                        : lowestSelected + 1;
+
+                return [
+                    ...current.slice(0, index),
+                    kind === "instrument"
+                        ? createInstrumentTrack(
+                              id,
+                              createInstrumentInstance(instrumentType),
+                              getInstrumentDefinition(instrumentType).name
+                          )
+                        : createEmptyTrack(id, current.length - 1),
+                    ...current.slice(index),
+                ];
+            });
             setSelection(selectOnly(id, null));
         },
-        []
+        [selection.trackIds]
     );
 
     // Like Track Color, it changes every selected instrument track.
@@ -1695,6 +1755,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
             // Its audio belongs to the project that was just closed.
             setClipboard(null);
+            setSongKey((current) => current + 1);
         },
         []
     );
@@ -1754,6 +1815,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     project.folder
                 );
                 setStatus("ready");
+                setIsStarting(false);
+                setIsNewProjectDialogOpen(false);
 
                 if (project.skippedInstruments.length > 0) {
                     setNotice(
@@ -1787,10 +1850,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         [hasUnsavedChanges]
     );
 
+    /** Resolves with whether the project opened. If not, a notice says why. */
     const openPickedProject = useCallback(
         async (source: ProjectSource) => {
             if (isProjectTaskRunning.current) {
-                return;
+                return false;
             }
 
             isProjectTaskRunning.current = true;
@@ -1800,6 +1864,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             try {
                 await loadProject(source);
                 rememberProject(getRememberedSource(source));
+
+                return true;
             } catch (error) {
                 console.warn("Failed to open project", error);
                 setNotice(
@@ -1809,6 +1875,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 );
                 // The song that was open is still there, untouched.
                 setStatus("ready");
+
+                return false;
             } finally {
                 isProjectTaskRunning.current = false;
             }
@@ -1872,20 +1940,84 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         });
     }, [pickAndOpen, openArchive]);
 
-    /** Swaps in a new, empty project: one track, then the master. */
-    const replaceWithNewSong = useCallback(
+    /**
+     * Swaps in an empty song, just the master: what shows behind the start
+     * dialog, and behind the New Project dialog until it says which tracks
+     * the project starts with. The remembered project is left alone, so the
+     * start dialog can still offer it after a File → New and a reload.
+     */
+    const replaceWithEmptySong = useCallback(
         async (signal?: AbortSignal) => {
             await engine.replaceAudio(new Map(), { signal });
             replaceSong(
-                { tracks: createNewSongTracks(), loop: null, bpm: DEFAULT_BPM },
+                { tracks: INITIAL_TRACKS, loop: null, bpm: DEFAULT_BPM },
                 DEFAULT_PROJECT_NAME,
                 null
             );
             setStatus("ready");
-            rememberProject({ kind: "new" });
         },
         [engine, replaceSong]
     );
+
+    // Replaces the song again rather than adding to it, so the new project
+    // starts saved, with its first track selected, like an opened one.
+    const createNewProject = useCallback(
+        (audioTracks: number, instrumentTracks: number) => {
+            const { name } = getInstrumentDefinition(DEFAULT_INSTRUMENT_TYPE);
+
+            replaceSong(
+                {
+                    tracks: [
+                        ...Array.from({ length: audioTracks }, (_, index) =>
+                            createEmptyTrack(createId("track"), index)
+                        ),
+                        ...Array.from({ length: instrumentTracks }, () =>
+                            createInstrumentTrack(
+                                createId("track"),
+                                createInstrumentInstance(
+                                    DEFAULT_INSTRUMENT_TYPE
+                                ),
+                                name
+                            )
+                        ),
+                        ...INITIAL_TRACKS,
+                    ],
+                    loop: null,
+                    bpm: DEFAULT_BPM,
+                },
+                DEFAULT_PROJECT_NAME,
+                null
+            );
+            setIsNewProjectDialogOpen(false);
+            setIsStarting(false);
+        },
+        [replaceSong]
+    );
+
+    const confirmCacheClear = useCallback(async () => {
+        if (isProjectTaskRunning.current) {
+            return;
+        }
+
+        isProjectTaskRunning.current = true;
+        setCacheClear("clearing");
+
+        try {
+            // The open song plays from the cache, so it has to go first.
+            await replaceWithEmptySong();
+            await Promise.all([clearAudioCache(), forgetProject()]);
+            // Starts over on the start dialog, with nothing left in memory
+            // that points into the cache.
+            window.location.reload();
+        } catch (error) {
+            console.warn("Couldn't clear the audio cache", error);
+            setCacheClear(null);
+            // The song is already closed, so there is nothing to go back to.
+            setIsStarting(true);
+            setNotice("Couldn't clear the audio cache");
+            isProjectTaskRunning.current = false;
+        }
+    }, [replaceWithEmptySong]);
 
     const startNewProject = useCallback(async () => {
         if (isProjectTaskRunning.current) {
@@ -1895,48 +2027,62 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isProjectTaskRunning.current = true;
 
         try {
-            await replaceWithNewSong();
+            await replaceWithEmptySong();
+            setIsNewProjectDialogOpen(true);
             setNotice(null);
         } finally {
             isProjectTaskRunning.current = false;
         }
-    }, [replaceWithNewSong]);
+    }, [replaceWithEmptySong]);
 
     /**
-     * Opens the project that was open before a reload. A file that was moved,
-     * deleted or can no longer be read leaves a new, empty project instead.
+     * Opens the project the start dialog offers as recent. The browser forgets
+     * its permission to the project on reload and only asks again from a
+     * click, so this has to be called straight from one. A project that can't
+     * be opened after all, as it was moved, deleted or refused, is no longer
+     * offered, and the start dialog stays open with a notice.
      */
-    const openRememberedProject = useCallback(
-        async (remembered: ReopenableProject, signal?: AbortSignal) => {
-            const { handle } = remembered;
+    const openRecentProject = useCallback(async () => {
+        if (!recentProject || isProjectTaskRunning.current) {
+            return;
+        }
 
-            try {
-                await loadProject(
-                    remembered.kind === "folder"
-                        ? { kind: "folder", handle: remembered.handle }
-                        : {
-                              kind: "archive",
-                              picked: {
-                                  file: await remembered.handle.getFile(),
-                                  handle: remembered.handle,
-                              },
+        const name = getHandleProjectName(recentProject.handle);
+        const isGranted = await requestFileAccess(recentProject.handle).catch(
+            () => false
+        );
+
+        if (!isGranted) {
+            setNotice(`"${name}" can't be opened without your permission`);
+
+            return;
+        }
+
+        let source: ProjectSource;
+
+        try {
+            source =
+                recentProject.kind === "folder"
+                    ? { kind: "folder", handle: recentProject.handle }
+                    : {
+                          kind: "archive",
+                          picked: {
+                              file: await recentProject.handle.getFile(),
+                              handle: recentProject.handle,
                           },
-                    signal
-                );
-            } catch (error) {
-                if (signal?.aborted) {
-                    return;
-                }
+                      };
+        } catch (error) {
+            console.warn("Couldn't read the recent project", error);
+            setRecentProject(null);
+            setNotice(`Couldn't open "${name}". It was moved or deleted`);
 
-                console.warn("Couldn't reopen the last project", error);
-                await replaceWithNewSong(signal);
-                setNotice(
-                    `Couldn't open "${getHandleProjectName(handle)}" again, so this is a new project`
-                );
-            }
-        },
-        [loadProject, replaceWithNewSong]
-    );
+            return;
+        }
+
+        if (!(await openPickedProject(source))) {
+            setRecentProject(null);
+        }
+    }, [recentProject, openPickedProject]);
 
     const newProject = useCallback(() => {
         if (isProjectTaskRunning.current || status !== "ready") {
@@ -1946,15 +2092,16 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         proceedPastUnsavedChanges("start a new project", startNewProject);
     }, [status, proceedPastUnsavedChanges, startNewProject]);
 
-    // Opens what was open before the reload, or a new project.
+    // Nothing opens by itself: the start dialog asks, and offers the project
+    // that was open last if it is still where it was.
     useEffect(() => {
         const controller = new AbortController();
         const { signal } = controller;
 
         const start = async () => {
             // Neither check needs the user, so neither may keep the app
-            // loading: a project that can't be recalled starts a new one,
-            // and a file whose access can't be checked is asked for.
+            // loading: a project that can't be recalled isn't offered, and
+            // one that can't be checked is, as opening it will find out.
             const remembered = await withTimeout(
                 recallProject(),
                 STARTUP_CHECK_TIMEOUT,
@@ -1967,32 +2114,25 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             signal.throwIfAborted();
 
-            if (!remembered || remembered.kind === "new") {
-                await replaceWithNewSong(signal);
+            const recent =
+                remembered && remembered.kind !== "new" ? remembered : null;
+            const isStillThere =
+                recent !== null &&
+                (await withTimeout(
+                    isProjectStillThere(recent.handle),
+                    STARTUP_CHECK_TIMEOUT,
+                    () => {
+                        console.warn("Checking the last project timed out");
 
-                return;
-            }
-
-            const canOpen = await withTimeout(
-                canAccessFile(remembered.handle),
-                STARTUP_CHECK_TIMEOUT,
-                () => {
-                    console.warn(
-                        "Checking access to the last project timed out"
-                    );
-
-                    return false;
-                }
-            );
+                        return true;
+                    }
+                ));
 
             signal.throwIfAborted();
 
-            if (canOpen) {
-                await openRememberedProject(remembered, signal);
-            } else {
-                // Asking for the folder or file again needs a click.
-                setProjectToReopen(remembered);
-            }
+            await replaceWithEmptySong(signal);
+            setRecentProject(isStillThere ? recent : null);
+            setIsStarting(true);
         };
 
         start()
@@ -2001,12 +2141,13 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     return;
                 }
 
-                console.warn("Couldn't reopen the last project", error);
-                await replaceWithNewSong(signal);
+                console.warn("Couldn't check the last project", error);
+                await replaceWithEmptySong(signal);
+                setIsStarting(true);
             })
             .catch((error: unknown) => {
                 if (!signal.aborted) {
-                    console.error("Failed to start a new project", error);
+                    console.error("Failed to start", error);
                     setStatus("error");
                 }
             });
@@ -2015,7 +2156,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             controller.abort();
             engine.unload();
         };
-    }, [engine, loadProject, replaceWithNewSong, openRememberedProject]);
+    }, [engine, replaceWithEmptySong]);
 
     useEffect(() => {
         engine.syncTracks(tracks, timelineSeconds);
@@ -2071,10 +2212,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 isSaving ||
                 openingProject !== null ||
                 saveAsName !== null ||
-                projectToReopen !== null ||
+                isStarting ||
+                cacheClear !== null ||
                 isBounceDialogOpen ||
                 pendingRemovalId !== null ||
-                pendingAction !== null;
+                pendingAction !== null ||
+                isNewProjectDialogOpen;
 
             if (
                 event.repeat ||
@@ -2179,8 +2322,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isBounceDialogOpen,
         pendingRemovalId,
         pendingAction,
+        isNewProjectDialogOpen,
+        cacheClear,
         isSaving,
-        projectToReopen,
+        isStarting,
         toggleBottomPanel,
         toggleKeyboard,
         toggleTrackMute,
@@ -2211,6 +2356,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             isPianoRollOpen,
             togglePianoRoll: () => toggleBottomPanel("pianoRoll"),
             pianoRollRequest,
+            songKey,
             openPianoRoll: (trackId, regionId) => {
                 setBottomPanel("pianoRoll");
 
@@ -2368,33 +2514,20 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             openArchive,
             exportArchive,
             newProject,
-            projectToReopen: projectToReopen
-                ? getHandleProjectName(projectToReopen.handle)
+            isNewProjectDialogOpen,
+            createNewProject,
+            // Hidden while a project it was asked for opens, so only that
+            // project's progress shows. It comes back if the project can't
+            // be opened after all, as the status is ready again.
+            isStartDialogOpen:
+                isStarting && !isNewProjectDialogOpen && status === "ready",
+            recentProjectName: recentProject
+                ? getHandleProjectName(recentProject.handle)
                 : null,
-            reopenProject: async () => {
-                const remembered = projectToReopen;
-
-                setProjectToReopen(null);
-
-                if (!remembered) {
-                    return;
-                }
-
-                // Straight from the click, which the browser's prompt needs.
-                const isGranted = await requestFileAccess(
-                    remembered.handle
-                ).catch(() => false);
-
-                if (isGranted) {
-                    await openRememberedProject(remembered);
-                } else {
-                    await replaceWithNewSong();
-                }
-            },
-            declineReopenProject: () => {
-                setProjectToReopen(null);
-                replaceWithNewSong();
-            },
+            openRecentProject,
+            chooseNewProject: () => setIsNewProjectDialogOpen(true),
+            canReturnToStart: isStarting,
+            returnToStart: () => setIsNewProjectDialogOpen(false),
             unsavedChangesAction: pendingAction?.action ?? null,
             saveAndContinue: async () => {
                 if (pendingAction && (await saveProject())) {
@@ -2422,6 +2555,14 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 setPendingRemovalId(null);
             },
             cancelTrackRemoval: () => setPendingRemovalId(null),
+            cacheClear,
+            requestCacheClear: () => setCacheClear("asking"),
+            // Once it is clearing there is no going back.
+            cancelCacheClear: () =>
+                setCacheClear((current) =>
+                    current === "asking" ? null : current
+                ),
+            confirmCacheClear,
             getSampleRate: engine.getSampleRate,
             selectedTrackId: selection.trackId,
             selectedTrackIds: selection.trackIds,
@@ -2969,6 +3110,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         isPianoRollOpen,
         selectedNoteKeys,
         pianoRollRequest,
+        songKey,
         isKeyboardOpen,
         isLibraryOpen,
         status,
@@ -2986,9 +3128,11 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         openArchive,
         exportArchive,
         newProject,
-        projectToReopen,
-        openRememberedProject,
-        replaceWithNewSong,
+        isNewProjectDialogOpen,
+        createNewProject,
+        isStarting,
+        recentProject,
+        openRecentProject,
         pendingAction,
         bounceSong,
         isBouncing,
@@ -2997,6 +3141,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         pendingRemovalId,
         removeTrack,
         requestTrackRemoval,
+        cacheClear,
+        confirmCacheClear,
         selection,
         openEffectIds,
         loop,

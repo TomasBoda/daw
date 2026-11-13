@@ -42,7 +42,7 @@ export const RemoveTrackDialog = () => {
                 initialFocus={deleteRef}
                 className="gap-5 overflow-hidden p-0 sm:max-w-104"
             >
-                <DialogHeader className="px-6 pt-6">
+                <DialogHeader className="px-5 pt-5">
                     <DialogTitle>Delete Track</DialogTitle>
                     <DialogDescription>
                         Its regions and effects are deleted with it. This
@@ -51,13 +51,13 @@ export const RemoveTrackDialog = () => {
                 </DialogHeader>
 
                 {track && (
-                    <div className="mx-6 flex items-center gap-2.5 rounded-lg bg-display px-3 py-2.5 ring-1 ring-white/6">
+                    <div className="mx-5 flex items-center gap-2.5 rounded-lg well px-3 py-2.5">
                         <span
                             className="h-7 w-1 shrink-0 rounded-full"
                             style={{ backgroundColor: track.color }}
                         />
                         <div className="flex min-w-0 flex-col">
-                            <span className="truncate text-[13px] font-semibold">
+                            <span className="truncate text-[13px] font-medium">
                                 {track.name}
                             </span>
                             <span className="font-mono text-[11px] text-muted-foreground">
@@ -68,13 +68,13 @@ export const RemoveTrackDialog = () => {
                     </div>
                 )}
 
-                <div className="flex items-center justify-end gap-3 border-t bg-surface/60 px-6 py-4">
+                <div className="flex items-center justify-end gap-2 border-t bg-black/15 px-5 py-3.5">
                     <Button variant="ghost" onClick={cancelTrackRemoval}>
                         Cancel
                     </Button>
                     <Button
                         ref={deleteRef}
-                        className="px-4"
+                        className="px-3.5"
                         onClick={confirmTrackRemoval}
                     >
                         Delete

@@ -50,7 +50,7 @@ export const PianoRollGrid = ({
         <div
             ref={ref}
             className={cn(
-                "relative shrink-0 touch-none bg-black/25 select-none",
+                "relative shrink-0 touch-none bg-black/30 select-none",
                 className
             )}
             style={{ height: ROWS.length * PIANO_ROLL_ROW_HEIGHT }}
@@ -120,7 +120,7 @@ export const PianoRollGrid = ({
             {marquee && (
                 <div
                     aria-hidden
-                    className="pointer-events-none absolute z-10 rounded-[2px] border border-primary/70 bg-primary/12"
+                    className="pointer-events-none absolute z-10 marquee"
                     style={marquee}
                 />
             )}

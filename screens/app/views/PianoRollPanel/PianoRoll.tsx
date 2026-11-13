@@ -410,10 +410,10 @@ export const PianoRoll = ({ track }: PianoRollProps) => {
                 >
                     <div className="flex w-max min-w-full">
                         <div
-                            className="sticky left-0 z-30 shrink-0 border-r border-black/50 bg-surface"
+                            className="sticky left-0 z-30 shrink-0 border-r border-black/60 bg-surface"
                             style={{ width: PIANO_ROLL_KEYS_WIDTH }}
                         >
-                            <div className="sticky top-0 z-10 h-6 border-b bg-surface shadow-[0_1px_0_oklch(0_0_0/0.3)]" />
+                            <div className="sticky top-0 z-10 h-6 border-b bg-surface" />
                             <PianoKeys onPlay={audition} />
                         </div>
 
@@ -444,7 +444,7 @@ export const PianoRoll = ({ track }: PianoRollProps) => {
                 </div>
 
                 {notes.length === 0 && (
-                    <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover/90 px-3 py-2 text-center text-[12px] text-muted-foreground ring-1 ring-white/8">
+                    <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover/90 px-3 py-2 text-center text-[12px] text-muted-foreground ring-1 ring-white/9">
                         Double-click to draw a note
                     </p>
                 )}

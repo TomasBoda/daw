@@ -2,17 +2,19 @@
 
 import { useDaw } from "@/hooks/useDaw";
 import { useRef } from "react";
+import { ClearCacheDialog } from "./views/ClearCacheDialog";
 import { EffectsPanel } from "./views/EffectsPanel/EffectsPanel";
 import { EffectWindows } from "./views/EffectWindows/EffectWindows";
 import { LibraryPanel } from "./views/LibraryPanel/LibraryPanel";
 import { MixerPanel } from "./views/MixerPanel";
+import { NewProjectDialog } from "./views/NewProjectDialog";
 import { PianoRollPanel } from "./views/PianoRollPanel/PianoRollPanel";
 import { RemoveTrackDialog } from "./views/RemoveTrackDialog";
-import { ReopenProjectDialog } from "./views/ReopenProjectDialog";
 import { OpeningDialog } from "./views/OpeningDialog";
 import { SaveAsDialog } from "./views/SaveAsDialog";
 import { SavingDialog } from "./views/SavingDialog";
 import { SidebarPanel } from "./views/SidebarPanel/SidebarPanel";
+import { StartDialog } from "./views/StartDialog";
 import { TopPanel } from "./views/TopPanel/TopPanel";
 import { TracksPanel } from "./views/TracksPanel/TracksPanel";
 import { UnsavedChangesDialog } from "./views/UnsavedChangesDialog";
@@ -55,7 +57,9 @@ export const AppScreen = () => {
             <SaveAsDialog />
             <SavingDialog />
             <OpeningDialog />
-            <ReopenProjectDialog />
+            <StartDialog />
+            <ClearCacheDialog />
+            <NewProjectDialog />
         </div>
     );
 };

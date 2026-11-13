@@ -32,7 +32,7 @@ export const LibraryBrowser = ({
     return (
         <>
             <div className="flex min-h-0 flex-1">
-                <nav className="w-36 shrink-0 overflow-y-auto border-r border-white/5">
+                <nav className="w-36 shrink-0 overflow-y-auto border-r">
                     <LibraryCategoryList
                         categories={categories}
                         selectedId={selectedId}
@@ -41,8 +41,8 @@ export const LibraryBrowser = ({
                 </nav>
 
                 <section className="flex min-w-0 flex-1 flex-col">
-                    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-white/5 px-3">
-                        <span className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+                    <div className="flex h-8 shrink-0 items-center gap-2 border-b px-3">
+                        <span className="label-caps text-muted-foreground">
                             {category?.name}
                         </span>
 
@@ -66,7 +66,7 @@ export const LibraryBrowser = ({
                 </section>
             </div>
 
-            <div className="flex h-8 shrink-0 items-center gap-2 border-t border-white/5 px-3 text-[11px] text-muted-foreground">
+            <div className="flex h-8 shrink-0 items-center gap-2 border-t px-3 text-[11px] text-muted-foreground">
                 {footer}
             </div>
         </>

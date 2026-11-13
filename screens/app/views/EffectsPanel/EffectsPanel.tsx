@@ -63,14 +63,14 @@ export const EffectsPanel = () => {
         <div
             // Shrinks like the mixer in a short window, scrolling its effects,
             // before the track lanes get too small.
-            className="flex min-h-72 w-full border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            className="flex min-h-72 w-full border-t bg-surface"
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {track ? (
                 <ChannelStrip track={track} isInEffectsPanel />
             ) : (
                 // Keeps the strip's place, so the panel doesn't jump on select.
-                <div className="w-24 shrink-0 border-r border-black/40" />
+                <div className="w-24 shrink-0 border-r" />
             )}
 
             {track ? (
@@ -103,14 +103,14 @@ export const EffectsPanel = () => {
                     {drag && (
                         <div
                             aria-hidden
-                            className="pointer-events-none absolute inset-y-2 z-10 w-0.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]"
+                            className="pointer-events-none absolute inset-y-2 z-10 w-0.5 drop-line"
                             style={{ left: drag.indicatorOffset - 1 }}
                         />
                     )}
 
                     <EffectMenu
                         label={`Add effect to ${track.name}`}
-                        className="flex w-28 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/12 text-[12px] font-medium text-faint-foreground transition-colors hover:border-primary/40 hover:bg-primary/6 hover:text-primary"
+                        className="flex w-28 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/12 text-[12px] font-medium text-faint-foreground transition-colors hover:border-white/25 hover:bg-white/4 hover:text-foreground"
                         onSelect={(type) => addEffect(track.id, type)}
                     >
                         <Plus className="size-4" />

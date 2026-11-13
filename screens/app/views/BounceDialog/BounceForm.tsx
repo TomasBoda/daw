@@ -54,7 +54,7 @@ export const BounceForm = ({
 
     return (
         <>
-            <div className="flex flex-col gap-3.5 px-6">
+            <div className="flex flex-col gap-3.5 px-5">
                 <Field label="Range">
                     <SegmentedControl
                         label="Range"
@@ -131,7 +131,7 @@ export const BounceForm = ({
                 </Field>
             </div>
 
-            <div className="mx-6 flex flex-col gap-3.5 border-t pt-4">
+            <div className="mx-5 flex flex-col gap-3.5 border-t pt-4">
                 <ToggleField
                     label="Include effect tails"
                     description="Keep rendering until reverbs and delays fade out."
@@ -146,9 +146,9 @@ export const BounceForm = ({
                 />
             </div>
 
-            <div className="flex items-center gap-3 border-t bg-surface/60 px-6 py-4">
+            <div className="flex items-center gap-2 border-t bg-black/15 px-5 py-3.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/14 text-primary">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-white/7 text-foreground/90 ring-1 ring-white/8 ring-inset">
                         <AudioLines className="size-4" />
                     </div>
                     <div className="flex min-w-0 flex-col">
@@ -165,7 +165,7 @@ export const BounceForm = ({
                 <Button variant="ghost" onClick={onCancel}>
                     Cancel
                 </Button>
-                <Button className="px-4" onClick={onBounce}>
+                <Button className="px-3.5" onClick={onBounce}>
                     Bounce
                 </Button>
             </div>

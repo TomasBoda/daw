@@ -10,7 +10,6 @@ const LibraryPanelButton = () => {
         <Button
             size="icon-sm"
             variant="toggle"
-            className="size-7"
             aria-label="Library"
             aria-pressed={daw.isLibraryOpen}
             title={
@@ -32,7 +31,6 @@ const MixerPanelButton = () => {
         <Button
             size="icon-sm"
             variant="toggle"
-            className="size-7"
             aria-label="Mixer"
             aria-pressed={daw.isMixerOpen}
             title={
@@ -52,7 +50,6 @@ const EffectsPanelButton = () => {
         <Button
             size="icon-sm"
             variant="toggle"
-            className="size-7"
             aria-label="Effects panel"
             aria-pressed={daw.isEffectsPanelOpen}
             title={
@@ -74,7 +71,6 @@ const PianoRollPanelButton = () => {
         <Button
             size="icon-sm"
             variant="toggle"
-            className="size-7"
             aria-label="Piano roll"
             aria-pressed={daw.isPianoRollOpen}
             title={

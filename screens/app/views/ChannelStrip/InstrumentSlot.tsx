@@ -25,7 +25,7 @@ export const InstrumentSlot = ({ track }: InstrumentSlotProps) => {
         <div
             aria-hidden={!instrument}
             className={cn(
-                "flex h-5 w-full shrink-0 items-center rounded-lg bg-white/7 text-[10px] font-semibold text-foreground/90 ring-1 ring-white/10 transition-colors hover:bg-white/10",
+                "flex h-5 w-full shrink-0 items-center rounded-sm bg-white/9 text-[10px] font-medium text-foreground/90 ring-1 ring-white/9 transition-colors ring-inset hover:bg-white/13",
                 !instrument && "invisible"
             )}
         >
@@ -36,7 +36,7 @@ export const InstrumentSlot = ({ track }: InstrumentSlotProps) => {
                 className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1 pl-1.5 text-left"
                 onClick={() => instrument && openEffectWindow(instrument.id)}
             >
-                <Piano className="size-2.5 shrink-0 text-primary" />
+                <Piano className="size-2.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{name}</span>
             </button>
 

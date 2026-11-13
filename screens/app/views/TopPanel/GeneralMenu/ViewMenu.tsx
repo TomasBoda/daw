@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
@@ -13,7 +14,6 @@ import {
     Library,
     SlidersVertical,
 } from "lucide-react";
-import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
 const LibraryPanelButton = () => {
     const daw = useDaw();
@@ -98,7 +98,7 @@ const KeyboardButton = () => {
 /** Duplicates the panel toggles, as a Logic-style View menu. */
 export const ViewMenu = () => (
     <DropdownMenu>
-        <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
+        <DropdownMenuTrigger render={<Button variant="toggle" size="sm" />}>
             View
         </DropdownMenuTrigger>
 

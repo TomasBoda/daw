@@ -112,16 +112,16 @@ export const PanKnob = ({ track, className }: PanKnobProps) => {
             onKeyDown={handleKeyDown}
         >
             <svg viewBox="0 0 20 20" className="size-full">
-                <circle cx={10} cy={10} r={5.4} className="fill-muted" />
+                <circle cx={10} cy={10} r={5.4} className="fill-accent" />
                 <g fill="none" strokeWidth={2.2} strokeLinecap="round">
                     <path
                         d={getArcPath(-PAN_SWEEP_DEGREES, PAN_SWEEP_DEGREES)}
-                        className="stroke-white/10"
+                        className="stroke-white/12"
                     />
                     {angle !== 0 && (
                         <path
                             d={getArcPath(0, angle)}
-                            className="stroke-primary"
+                            className="stroke-foreground/85"
                         />
                     )}
                 </g>

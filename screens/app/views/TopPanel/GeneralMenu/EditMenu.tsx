@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -7,7 +8,6 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDaw } from "@/hooks/useDaw";
-import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
 const CopyButton = () => {
     const daw = useDaw();
@@ -68,7 +68,7 @@ const SplitAtPlayheadButton = () => {
 /** Region and track editing, with the same shortcuts as the keyboard. */
 export const EditMenu = () => (
     <DropdownMenu>
-        <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
+        <DropdownMenuTrigger render={<Button variant="toggle" size="sm" />}>
             Edit
         </DropdownMenuTrigger>
 

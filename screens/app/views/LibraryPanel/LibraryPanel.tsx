@@ -49,9 +49,9 @@ export const LibraryPanel = () => {
     useEffect(() => stopLibraryPreview, [stopLibraryPreview]);
 
     return (
-        <aside className="flex w-96 shrink-0 flex-col border-r border-black/50 bg-surface shadow-[1px_0_0_oklch(1_0_0/0.04)]">
+        <aside className="flex w-96 shrink-0 flex-col border-r bg-surface">
             {/* As tall as the Tracks header, so their edges line up. */}
-            <div className="flex h-11.5 shrink-0 items-center border-b px-2 shadow-[0_1px_0_oklch(0_0_0/0.3)]">
+            <div className="flex h-11.5 shrink-0 items-center border-b px-2">
                 <SegmentedControl
                     label="Library"
                     value={tab}

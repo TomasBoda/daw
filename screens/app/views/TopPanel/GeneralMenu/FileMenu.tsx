@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -9,7 +10,6 @@ import {
 import { useDaw } from "@/hooks/useDaw";
 import { canSaveProjectFolders } from "@/lib/daw/projectFiles";
 import { ChangeEvent, useRef } from "react";
-import { MENU_TRIGGER_CLASS } from "./menuTriggerClass";
 
 // No ⌘N, as browsers keep it for a new window and pages can't claim it.
 const NewButton = () => {
@@ -121,6 +121,20 @@ const BounceButton = () => {
     );
 };
 
+/** Frees the browser storage the app uses, after asking. */
+const ClearCacheButton = () => {
+    const daw = useDaw();
+
+    return (
+        <DropdownMenuItem
+            disabled={daw.status !== "ready"}
+            onClick={daw.requestCacheClear}
+        >
+            Clear Audio Cache…
+        </DropdownMenuItem>
+    );
+};
+
 interface ImportButtonProps {
     onSelect: () => void;
 }
@@ -161,7 +175,9 @@ export const FileMenu = () => {
                 onChange={handleFilesChange}
             />
             <DropdownMenu>
-                <DropdownMenuTrigger className={MENU_TRIGGER_CLASS}>
+                <DropdownMenuTrigger
+                    render={<Button variant="toggle" size="sm" />}
+                >
                     File
                 </DropdownMenuTrigger>
 
@@ -183,6 +199,10 @@ export const FileMenu = () => {
                     <DropdownMenuSeparator />
 
                     <BounceButton />
+
+                    <DropdownMenuSeparator />
+
+                    <ClearCacheButton />
                 </DropdownMenuContent>
             </DropdownMenu>
         </>

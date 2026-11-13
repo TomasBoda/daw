@@ -24,7 +24,7 @@ export const NoteBlock = ({
         data-note-key={note.key}
         title={`${formatPitch(note.pitch)} · velocity ${Math.round(note.note.velocity * 127)}`}
         className={cn(
-            "absolute cursor-grab rounded-[3px] border border-black/45 bg-[color-mix(in_oklch,var(--track)_var(--level),black)] shadow-[inset_0_1px_0_oklch(1_0_0/0.25)] active:cursor-grabbing",
+            "absolute cursor-grab rounded-xs border border-black/50 bg-[color-mix(in_oklch,var(--track)_var(--level),black)] shadow-[inset_0_1px_0_oklch(1_0_0/0.22)] active:cursor-grabbing",
             isSelected &&
                 "z-1 bg-[color-mix(in_oklch,var(--track)_var(--level),white)] ring-[1.5px] ring-white"
         )}

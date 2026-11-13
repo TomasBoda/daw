@@ -3,35 +3,36 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
 const buttonVariants = cva(
-    "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-[13px] font-medium whitespace-nowrap transition-all outline-none select-none active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+    "group/button inline-flex shrink-0 items-center justify-center rounded-md text-[13px] font-medium whitespace-nowrap transition-colors outline-none select-none disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
     {
         variants: {
             variant: {
+                /** A dialog's one main action: light, so it needs no colour. */
                 default:
-                    "bg-primary text-primary-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.25)] hover:bg-primary/90",
+                    "bg-primary text-primary-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.5),0_1px_2px_oklch(0_0_0/0.4)] hover:bg-white active:bg-primary/85",
                 outline:
-                    "border-border bg-muted/70 text-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.04)] hover:bg-accent aria-expanded:bg-accent",
+                    "border border-border bg-white/4 text-foreground hover:bg-white/8 aria-expanded:bg-white/8",
                 secondary:
-                    "bg-secondary text-secondary-foreground hover:bg-accent aria-expanded:bg-accent",
-                ghost: "text-muted-foreground hover:bg-accent/70 hover:text-foreground aria-expanded:bg-accent/70 aria-expanded:text-foreground",
-                /** On/off controls: quiet when off, violet when pressed. */
-                toggle: "text-muted-foreground hover:bg-accent/70 hover:text-foreground aria-pressed:bg-primary/16 aria-pressed:text-primary aria-pressed:hover:bg-primary/22",
+                    "bg-muted text-secondary-foreground hover:bg-accent aria-expanded:bg-accent",
+                ghost: "text-muted-foreground hover:bg-white/7 hover:text-foreground active:bg-white/10 aria-expanded:bg-white/9 aria-expanded:text-foreground",
+                /**
+                 * Everything that sits in a `Tray`: quiet when off, lit while
+                 * pressed, or while the menu it opens is open.
+                 */
+                toggle: "text-muted-foreground hover:bg-white/7 hover:text-foreground aria-expanded:lit aria-expanded:hover:bg-[oklch(0.35_0_0)] aria-pressed:lit aria-pressed:hover:bg-[oklch(0.35_0_0)]",
                 destructive:
-                    "bg-destructive/15 text-destructive hover:bg-destructive/25",
-                link: "text-primary underline-offset-4 hover:underline",
+                    "bg-destructive/14 text-destructive hover:bg-destructive/22",
+                link: "text-foreground underline-offset-4 hover:underline",
             },
             size: {
-                default:
-                    "h-9 gap-1.5 px-2.5 in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-                xs: "h-6 gap-1 rounded-[min(var(--radius-md),8px)] px-2 text-xs in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-                sm: "h-8 gap-1 rounded-[min(var(--radius-md),10px)] px-2.5 in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5",
-                lg: "h-10 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-                icon: "size-9",
-                "icon-xs":
-                    "size-6 rounded-[min(var(--radius-md),8px)] in-data-[slot=button-group]:rounded-md [&_svg:not([class*='size-'])]:size-3",
-                "icon-sm":
-                    "size-8 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-md",
-                "icon-lg": "size-10",
+                default: "h-8 gap-1.5 px-3",
+                xs: "h-6 gap-1 px-2 text-xs [&_svg:not([class*='size-'])]:size-3",
+                sm: "h-7 gap-1 px-2.5 text-xs",
+                lg: "h-9 gap-1.5 px-3.5",
+                icon: "size-8",
+                "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
+                "icon-sm": "size-7",
+                "icon-lg": "size-9",
             },
         },
         defaultVariants: {

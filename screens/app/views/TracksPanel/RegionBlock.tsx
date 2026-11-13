@@ -34,8 +34,8 @@ export const RegionBlock = ({
     return (
         <div
             className={cn(
-                "absolute inset-y-1 touch-none overflow-hidden rounded-[5px] border border-[color-mix(in_oklch,var(--region)_55%,black)] bg-[color-mix(in_oklch,var(--region)_24%,var(--background))] shadow-[0_1px_2px_oklch(0_0_0/0.4)] select-none",
-                isTrackSilenced(track, tracks) && "opacity-45 saturate-[0.35]",
+                "absolute inset-y-1 touch-none overflow-hidden rounded-[4px] border border-[color-mix(in_oklch,var(--region)_50%,black)] bg-[color-mix(in_oklch,var(--region)_20%,var(--background))] select-none",
+                isTrackSilenced(track, tracks) && "opacity-45 saturate-[0.3]",
                 className
             )}
             style={
@@ -48,12 +48,12 @@ export const RegionBlock = ({
             }
             {...props}
         >
-            <div className="flex h-4.25 items-center gap-1.5 bg-(--region) px-1.5 text-[11px] leading-none font-semibold text-black/75">
+            <div className="flex h-4.25 items-center gap-1.5 bg-(--region) px-1.5 text-[11px] leading-none font-medium text-black/80">
                 <span className="min-w-0 truncate">{region.name}</span>
 
                 {region.kind === "audio" && region.stretch !== 1 && (
                     <span
-                        className="shrink-0 font-mono text-[10px] font-medium text-black/55"
+                        className="shrink-0 font-mono text-[10px] text-black/55"
                         title={`Stretched to ${formatStretch(region.stretch)} of its original length`}
                     >
                         {formatStretch(region.stretch)}

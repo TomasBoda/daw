@@ -39,30 +39,33 @@ export const MAX_PAN = 1;
 // Tracks
 
 export const MASTER_TRACK_ID = "master";
-export const DEFAULT_TRACK_VOLUME_DB = -12;
+export const DEFAULT_TRACK_VOLUME_DB = 0;
 export const DEFAULT_MASTER_VOLUME_DB = 0;
 
-const BLUE = { name: "Blue", value: "oklch(0.7 0.12 255)" };
+const BLUE = { name: "Blue", value: "#87c3ff" };
 
 /**
- * The track palette, which the track menu offers by name: one lightness and
- * similar chroma, so no track shouts over another on the dark canvas.
+ * The track palette, which the track menu offers by name, in order around the
+ * colour wheel. They are the syntax colours of Cursor's dark theme: soft and
+ * close in lightness, so no track shouts over another on the neutral canvas,
+ * and dark text reads on every one.
  */
 export const TRACK_COLORS = [
-    { name: "Amber", value: "oklch(0.76 0.13 75)" },
-    { name: "Sky", value: "oklch(0.74 0.11 210)" },
-    { name: "Green", value: "oklch(0.74 0.14 150)" },
-    { name: "Purple", value: "oklch(0.7 0.14 300)" },
-    { name: "Red", value: "oklch(0.7 0.15 25)" },
+    { name: "Red", value: "#ee8f8b" },
+    { name: "Orange", value: "#efb080" },
+    { name: "Yellow", value: "#ebc88d" },
+    { name: "Green", value: "#a8cc7c" },
+    { name: "Teal", value: "#83d6c5" },
     BLUE,
-    { name: "Teal", value: "oklch(0.76 0.12 180)" },
-    { name: "Pink", value: "oklch(0.72 0.14 345)" },
+    { name: "Purple", value: "#aaa0fa" },
+    { name: "Pink", value: "#e394dc" },
 ];
 
 /** Every new track starts blue. A duplicate keeps its original's colour. */
 export const NEW_TRACK_COLOR = BLUE.value;
 
-export const MASTER_TRACK_COLOR = "oklch(0.7 0.02 275)";
+/** The master has no colour of its own. */
+export const MASTER_TRACK_COLOR = "#a3a3a3";
 
 // Regions
 

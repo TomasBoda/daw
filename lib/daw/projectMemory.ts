@@ -55,6 +55,15 @@ export const rememberProject = async (project: RememberedProject) => {
     }
 };
 
+/** Forgets the remembered project, so the start dialog offers none. */
+export const forgetProject = async () => {
+    try {
+        await withStore("readwrite", (store) => store.delete(OPEN_PROJECT_KEY));
+    } catch (error) {
+        console.warn("Couldn't forget the open project", error);
+    }
+};
+
 /** Null when nothing was remembered, so the app starts a new project. */
 export const recallProject = async (): Promise<RememberedProject | null> => {
     try {

@@ -1,17 +1,17 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { ReactNode } from "react";
 import "./globals.css";
 
-const uiFont = Instrument_Sans({
+const uiFont = Geist({
     subsets: ["latin"],
     variable: "--font-ui",
 });
 
 /** Every number: the time display, readouts and values. */
-const numericFont = JetBrains_Mono({
+const numericFont = Geist_Mono({
     subsets: ["latin"],
     variable: "--font-numeric",
 });
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
     colorScheme: "dark",
-    themeColor: "#121320",
+    themeColor: "#171717",
 };
 
 interface RootLayoutProps {

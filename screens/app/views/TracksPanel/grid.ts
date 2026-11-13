@@ -37,7 +37,7 @@ export const getGridStyle = (bpm: number, pixelsPerSecond: number) => {
 
     return {
         backgroundImage:
-            "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px), linear-gradient(to right, oklch(1 0 0 / 2.5%) 1px, transparent 1px)",
+            "linear-gradient(to right, oklch(1 0 0 / 7%) 1px, transparent 1px), linear-gradient(to right, oklch(1 0 0 / 3%) 1px, transparent 1px)",
         backgroundSize: `${barLines}, ${beatPixels}px 100%`,
     };
 };

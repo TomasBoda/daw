@@ -9,8 +9,8 @@ const PITCHES = Array.from(
     (_, index) => HIGHEST_PITCH - index
 );
 
-const WHITE_KEY = "bg-[oklch(0.86_0.005_275)]";
-const WHITE_KEY_LIT = "bg-[oklch(0.95_0.005_275)]";
+const WHITE_KEY = "bg-[oklch(0.84_0_0)]";
+const WHITE_KEY_LIT = "bg-[oklch(0.95_0_0)]";
 
 interface KeyHandlers {
     onPlay: (pitch: number) => void;
@@ -51,7 +51,7 @@ export const PianoKeys = ({ onPlay }: PianoKeysProps) => {
                             tabIndex={-1}
                             aria-label={formatPitch(pitch)}
                             className={cn(
-                                "flex shrink-0 items-center justify-end pr-1 font-mono text-[9px] leading-none text-black/70 transition-colors",
+                                "flex shrink-0 items-center justify-end pr-1 font-mono text-[9px] leading-none text-black/65 transition-colors",
                                 hovered === pitch ? WHITE_KEY_LIT : WHITE_KEY,
                                 // Two white keys side by side meet at a line.
                                 !isBlackKey(pitch - 1) &&
@@ -96,10 +96,10 @@ export const PianoKeys = ({ onPlay }: PianoKeysProps) => {
                             tabIndex={-1}
                             aria-label={formatPitch(pitch)}
                             className={cn(
-                                "absolute inset-y-px left-0 w-[60%] rounded-r-[2px] shadow-[inset_-1px_0_0_oklch(1_0_0/0.08)] transition-colors",
+                                "absolute inset-y-px left-0 w-[60%] rounded-r-xs shadow-[inset_-1px_0_0_oklch(1_0_0/0.1)] transition-colors",
                                 hovered === pitch
-                                    ? "bg-[oklch(0.32_0.02_275)]"
-                                    : "bg-[oklch(0.2_0.01_275)]"
+                                    ? "bg-[oklch(0.34_0_0)]"
+                                    : "bg-[oklch(0.19_0_0)]"
                             )}
                             {...getKeyHandlers(pitch, handlers)}
                         />

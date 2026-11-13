@@ -190,9 +190,3 @@ export const canHoldRegions = (track: Track, kind: TrackKind) =>
 /** The kind of track a region belongs on. */
 export const getRegionTrackKind = (region: Region): TrackKind =>
     region.kind === "midi" ? "instrument" : "audio";
-
-/** A new project's song: one empty track, then the master. */
-export const createNewSongTracks = (): Track[] => [
-    createEmptyTrack(createId("track"), 0),
-    ...INITIAL_TRACKS,
-];

@@ -1,6 +1,7 @@
 import { formatPitch } from "@/lib/daw/format";
 import { HIGHEST_PITCH, isBlackKey } from "@/lib/daw/midi";
 import { cn } from "@/lib/utils";
+import { CSSProperties } from "react";
 
 /** A white key's width (w-11) and the black keys' (w-7), in pixels. */
 const WHITE_KEY_WIDTH = 44;
@@ -14,6 +15,8 @@ interface OnScreenKeysProps {
     /** The computer key that plays each note, as its label. */
     labels: Map<number, string>;
     pressed: Set<number>;
+    /** The colour held keys light in: the track being played. */
+    color?: string;
     isDisabled: boolean;
     onPress: (pitch: number) => void;
     /** Pressing with the pointer, then dragging across keys, plays each in turn. */
@@ -23,13 +26,14 @@ interface OnScreenKeysProps {
 
 /**
  * Piano keys to click or play, each labelled faintly with the computer key
- * that plays it, and lit in violet while held.
+ * that plays it, and lit in the played track's colour while held.
  */
 export const OnScreenKeys = ({
     lowest,
     span,
     labels,
     pressed,
+    color,
     isDisabled,
     onPress,
     onSlide,
@@ -65,6 +69,7 @@ export const OnScreenKeys = ({
                 "relative flex h-38 touch-none select-none",
                 isDisabled && "opacity-40"
             )}
+            style={{ "--track": color } as CSSProperties}
             onPointerUp={onRelease}
             onPointerLeave={onRelease}
         >
@@ -73,10 +78,10 @@ export const OnScreenKeys = ({
                     key={pitch}
                     {...keyProps(pitch)}
                     className={cn(
-                        "flex w-11 flex-col items-center justify-end gap-1 rounded-b-[4px] border-x border-b border-black/40 pb-1.5 font-mono text-[10px] leading-none shadow-[inset_0_-3px_0_oklch(0_0_0/0.12)] transition-colors",
+                        "flex w-11 flex-col items-center justify-end gap-1 rounded-b-sm border-x border-b border-black/45 pb-1.5 font-mono text-[10px] leading-none shadow-[inset_0_-3px_0_oklch(0_0_0/0.12)] transition-colors",
                         pressed.has(pitch)
-                            ? "bg-[color-mix(in_oklch,var(--primary)_55%,white)]"
-                            : "bg-[oklch(0.9_0.005_275)] hover:bg-[oklch(0.96_0.005_275)]"
+                            ? "bg-(--track,oklch(0.7_0_0))"
+                            : "bg-[oklch(0.88_0_0)] hover:bg-[oklch(0.95_0_0)]"
                     )}
                 >
                     {pitch % 12 === 0 && (
@@ -98,10 +103,10 @@ export const OnScreenKeys = ({
                         key={pitch}
                         {...keyProps(pitch)}
                         className={cn(
-                            "absolute top-0 flex h-23 w-7 items-end justify-center rounded-b-[4px] pb-1.5 font-mono text-[10px] leading-none text-white/35 shadow-[inset_0_-3px_0_oklch(1_0_0/0.08),0_2px_3px_oklch(0_0_0/0.4)] transition-colors",
+                            "absolute top-0 flex h-23 w-7 items-end justify-center rounded-b-sm pb-1.5 font-mono text-[10px] leading-none text-white/40 shadow-[inset_0_-3px_0_oklch(1_0_0/0.08),0_2px_3px_oklch(0_0_0/0.4)] transition-colors",
                             pressed.has(pitch)
-                                ? "bg-primary"
-                                : "bg-[oklch(0.2_0.01_275)] hover:bg-[oklch(0.3_0.02_275)]"
+                                ? "bg-[color-mix(in_oklch,var(--track,oklch(0.7_0_0))_72%,black)] text-black/55"
+                                : "bg-[oklch(0.19_0_0)] hover:bg-[oklch(0.3_0_0)]"
                         )}
                         style={{
                             left:

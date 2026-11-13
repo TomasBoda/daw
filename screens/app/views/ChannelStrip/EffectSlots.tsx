@@ -80,7 +80,7 @@ export const EffectSlots = ({ track, isBelowInstrument }: EffectSlotsProps) => {
 
     return (
         <div className="flex w-full flex-col gap-1">
-            <span className="text-center text-[9px] font-semibold tracking-[0.16em] text-faint-foreground uppercase">
+            <span className="text-center label-caps text-[9px] text-faint-foreground">
                 Audio FX
             </span>
 
@@ -106,7 +106,7 @@ export const EffectSlots = ({ track, isBelowInstrument }: EffectSlotsProps) => {
 
                 <EffectMenu
                     label={`Add effect to ${track.name}`}
-                    className="flex h-5 w-full shrink-0 items-center justify-center rounded-lg border border-dashed border-white/12 text-faint-foreground transition-colors hover:border-white/20 hover:bg-white/4 hover:text-foreground"
+                    className="flex h-5 w-full shrink-0 items-center justify-center rounded-sm border border-dashed border-white/12 text-faint-foreground transition-colors hover:border-white/25 hover:bg-white/4 hover:text-foreground"
                     onSelect={(type) => addEffect(track.id, type)}
                 >
                     <Plus className="size-3" />
@@ -114,7 +114,7 @@ export const EffectSlots = ({ track, isBelowInstrument }: EffectSlotsProps) => {
 
                 {drag?.targetIndex != null && (
                     <div
-                        className="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary shadow-[0_0_6px_var(--primary)]"
+                        className="pointer-events-none absolute inset-x-0 h-0.5 drop-line"
                         style={{ top: drag.targetIndex * SLOT_PITCH - 2 }}
                     />
                 )}

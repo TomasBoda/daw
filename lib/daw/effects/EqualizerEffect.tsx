@@ -63,7 +63,7 @@ interface BandProps {
 
 const Band = ({ title, children }: BandProps) => (
     <div className="flex flex-col items-center gap-1.5">
-        <span className="text-[9px] font-semibold tracking-[0.16em] text-faint-foreground uppercase">
+        <span className="label-caps text-[9px] text-faint-foreground">
             {title}
         </span>
         <div className="flex gap-1">{children}</div>

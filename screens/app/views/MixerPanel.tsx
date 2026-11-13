@@ -26,14 +26,14 @@ export const MixerPanel = () => {
     return (
         <div
             ref={scrollerRef}
-            className="relative flex min-h-72 w-full overflow-x-auto border-t border-black/50 bg-surface shadow-[inset_0_1px_0_oklch(1_0_0/0.04)]"
+            className="relative flex min-h-72 w-full overflow-x-auto border-t bg-surface"
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {tracks.map((track, index) =>
                 track.isMaster ? (
                     <div
                         key={track.id}
-                        className="sticky right-0 z-10 ml-auto flex border-l border-black/50 bg-surface"
+                        className="sticky right-0 z-10 ml-auto flex border-l bg-surface"
                     >
                         <ChannelStrip
                             track={track}
@@ -61,7 +61,7 @@ export const MixerPanel = () => {
             {drag && (
                 <div
                     aria-hidden
-                    className="pointer-events-none absolute inset-y-0 z-20 w-0.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]"
+                    className="pointer-events-none absolute inset-y-0 z-20 w-0.5 drop-line"
                     style={{ left: drag.targetIndex * STRIP_WIDTH - 1 }}
                 />
             )}

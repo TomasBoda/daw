@@ -20,14 +20,14 @@ export const DeviceTitleBar = ({
 }: DeviceTitleBarProps) => (
     <div
         className={cn(
-            "flex h-8 items-center gap-2 border-b border-black/40 bg-white/[0.035] px-1.5 shadow-[0_1px_0_oklch(1_0_0/0.03)] select-none",
+            "flex h-8 items-center gap-2 border-b bg-white/3 px-1.5 select-none",
             className
         )}
         {...props}
     >
         {leading}
 
-        <span className="flex-1 truncate text-center text-[12px] font-semibold tracking-tight">
+        <span className="flex-1 truncate text-center text-[12px] font-medium">
             {title}
         </span>
 

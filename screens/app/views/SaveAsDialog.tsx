@@ -56,7 +56,7 @@ export const SaveAsDialog = () => {
                 className="gap-5 overflow-hidden p-0 sm:max-w-104"
             >
                 <form onSubmit={handleSubmit} className="contents">
-                    <DialogHeader className="px-6 pt-6">
+                    <DialogHeader className="px-5 pt-5">
                         <DialogTitle>Save Project</DialogTitle>
                         <DialogDescription>
                             The project is saved as a folder of this name,
@@ -64,7 +64,7 @@ export const SaveAsDialog = () => {
                         </DialogDescription>
                     </DialogHeader>
 
-                    <div className="px-6">
+                    <div className="px-5">
                         <Input
                             ref={inputRef}
                             value={name}
@@ -72,11 +72,11 @@ export const SaveAsDialog = () => {
                             spellCheck={false}
                             onChange={(event) => setName(event.target.value)}
                             onFocus={(event) => event.target.select()}
-                            className="h-9 bg-display focus-visible:border-white/20 focus-visible:ring-0"
+                            className="h-9"
                         />
                     </div>
 
-                    <div className="flex items-center justify-end gap-3 border-t bg-surface/60 px-6 py-4">
+                    <div className="flex items-center justify-end gap-2 border-t bg-black/15 px-5 py-3.5">
                         <Button
                             type="button"
                             variant="ghost"
@@ -86,7 +86,7 @@ export const SaveAsDialog = () => {
                         </Button>
                         <Button
                             type="submit"
-                            className="px-4"
+                            className="px-3.5"
                             disabled={!trimmed}
                         >
                             Choose Location…

@@ -34,7 +34,7 @@ export const EffectDevice = ({
             role="group"
             aria-label={`${track.name} ${name}`}
             className={cn(
-                "shrink-0 overflow-hidden rounded-lg bg-card text-card-foreground shadow-[0_2px_8px_oklch(0_0_0/0.35)] ring-1 ring-white/8 transition-opacity",
+                "shrink-0 overflow-hidden rounded-lg bg-card text-card-foreground shadow-[0_1px_3px_oklch(0_0_0/0.4)] ring-1 ring-white/8 transition-opacity",
                 isDragged && "opacity-45"
             )}
         >

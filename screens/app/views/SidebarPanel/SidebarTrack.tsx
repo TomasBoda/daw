@@ -46,7 +46,7 @@ export const SidebarTrack = memo(function SidebarTrack({
             ref={ref}
             className={cn(
                 "group relative flex h-20 flex-col justify-center gap-3 border-b border-white/5 pr-2.5 pl-4 select-none",
-                isSelected ? "bg-white/5.5" : "hover:bg-white/2",
+                isSelected ? "bg-white/6" : "hover:bg-white/2.5",
                 isDragged && "opacity-45"
             )}
             style={{ "--track": track.color } as CSSProperties}
@@ -56,7 +56,7 @@ export const SidebarTrack = memo(function SidebarTrack({
                 aria-hidden
                 className={cn(
                     "absolute inset-y-0 left-0 bg-(--track) transition-[width]",
-                    isSelected ? "w-1" : "w-0.75 opacity-80"
+                    isSelected ? "w-1" : "w-0.75 opacity-75"
                 )}
             />
 
@@ -70,8 +70,8 @@ export const SidebarTrack = memo(function SidebarTrack({
                 <TrackName
                     track={track}
                     className={cn(
-                        "min-w-0 flex-1 truncate text-[13px] font-semibold",
-                        !isSelected && "text-foreground/85"
+                        "min-w-0 flex-1 truncate text-[13px] font-medium",
+                        !isSelected && "text-foreground/80"
                     )}
                 />
 

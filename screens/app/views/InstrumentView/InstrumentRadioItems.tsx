@@ -26,9 +26,7 @@ export const InstrumentRadioItems = ({
     >
         {INSTRUMENT_CATEGORIES.map((category) => (
             <DropdownMenuGroup key={category.id}>
-                <DropdownMenuLabel className="text-[10px] font-semibold tracking-[0.16em] uppercase">
-                    {category.name}
-                </DropdownMenuLabel>
+                <DropdownMenuLabel>{category.name}</DropdownMenuLabel>
                 {getCategoryInstruments(category.id).map(({ type, name }) => (
                     <DropdownMenuRadioItem key={type} value={type} closeOnClick>
                         {name}

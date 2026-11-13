@@ -15,8 +15,7 @@ const GRID_OPTIONS = GRID_DIVISIONS.map((beats) => ({
     label: formatNoteLength(beats),
 }));
 
-const SECTION_LABEL_CLASS =
-    "text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase";
+const SECTION_LABEL_CLASS = "label-caps text-muted-foreground";
 
 interface PianoRollToolbarProps {
     track: Track;
@@ -56,13 +55,13 @@ export const PianoRollToolbar = ({
         : "";
 
     return (
-        <div className="flex h-10 shrink-0 items-center gap-4 border-b border-black/40 px-3 shadow-[0_1px_0_oklch(1_0_0/0.03)]">
+        <div className="flex h-10 shrink-0 items-center gap-4 border-b px-3">
             <div className="flex min-w-0 items-center gap-2">
                 <span
                     aria-hidden
                     className="size-2 shrink-0 rounded-full bg-(--track)"
                 />
-                <span className="truncate text-[12px] font-semibold">
+                <span className="truncate text-[12px] font-medium">
                     {track.name}
                 </span>
                 <span className="truncate text-[11px] text-faint-foreground">
