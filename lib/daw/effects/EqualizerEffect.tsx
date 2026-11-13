@@ -8,12 +8,17 @@ import {
     EffectProcessor,
     smoothTo,
 } from "./effect";
-import { createSpectrumAnalyser, EqGraph, type EqBand } from "./EqGraph";
+import {
+    createSpectrumAnalyser,
+    EQ_MAX_GAIN_DB,
+    EqGraph,
+    type EqBand,
+} from "./EqGraph";
 
 const gainParam = (label: string) => ({
     label,
-    min: -24,
-    max: 24,
+    min: -EQ_MAX_GAIN_DB,
+    max: EQ_MAX_GAIN_DB,
     default: 0,
     format: formatDecibels,
 });

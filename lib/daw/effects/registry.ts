@@ -62,11 +62,11 @@ export const restoreEffectInstance = (
     bypassed: boolean
 ): EffectInstance => {
     const effect = createEffectInstance(type);
+    const definition = getEffectDefinition(type);
+    const values = definition.upgradeValues?.(savedValues) ?? savedValues;
 
-    for (const [key, spec] of Object.entries(
-        getEffectDefinition(type).params
-    )) {
-        const saved = savedValues[key];
+    for (const [key, spec] of Object.entries(definition.params)) {
+        const saved = values[key];
 
         if (typeof saved === "number" && Number.isFinite(saved)) {
             effect.values[key] = Math.min(Math.max(saved, spec.min), spec.max);

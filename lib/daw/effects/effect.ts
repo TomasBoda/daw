@@ -60,6 +60,11 @@ export interface EffectDefinition<
     name: string;
     params: Record<K, EffectParamSpec>;
     createProcessor: (values: EffectValues<K>) => P;
+    /**
+     * Turns the values of a saved project into today's, for an effect whose
+     * params have changed since, so old projects still sound as they did.
+     */
+    upgradeValues?: (saved: Record<string, unknown>) => Record<string, unknown>;
     /** Lays out the effect's window. Leave out for a plain grid of knobs. */
     Editor?: ComponentType<EffectEditorProps<K, P>>;
 }

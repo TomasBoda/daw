@@ -20,6 +20,7 @@ import {
 } from "./effect";
 import {
     createSpectrumAnalyser,
+    EQ_MAX_GAIN_DB,
     EqGraph,
     type EqScale,
     type EqBand,
@@ -31,8 +32,8 @@ const BAND_NUMBERS = DEFAULT_FREQUENCIES.map((_, index) => index + 1);
 
 const MIN_FREQUENCY = 20;
 const MAX_FREQUENCY = 20000;
-const MIN_GAIN = -24;
-const MAX_GAIN = 24;
+const MIN_GAIN = -EQ_MAX_GAIN_DB;
+const MAX_GAIN = EQ_MAX_GAIN_DB;
 /** How far the arrow keys move a point, in the graph's pixels. */
 const KEYBOARD_STEP_PIXELS = 2;
 

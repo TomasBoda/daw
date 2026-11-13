@@ -13,9 +13,20 @@ const SPECTRUM_SMOOTHING = 0.8;
 const SPECTRUM_FLOOR_DB = -100;
 const SPECTRUM_CEILING_DB = -10;
 
+/**
+ * The most a band of either EQ boosts or cuts. Kept this small so the graph,
+ * which has to show the whole range, also shows a change of a dB or two.
+ */
+export const EQ_MAX_GAIN_DB = 12;
+
 const GRAPH_WIDTH = 560;
-/** The gain at the top edge, and its negative at the bottom. */
-const GRAPH_RANGE_DB = 30;
+/**
+ * The gain at the top edge, and its negative at the bottom: a little past a
+ * band's limit, so a point dragged all the way stays whole.
+ */
+const GRAPH_RANGE_DB = EQ_MAX_GAIN_DB + 3;
+/** The gains the graph draws a line for and names. */
+const GRID_GAINS = [12, 6, 0, -6, -12];
 const GRAPH_MIN_HZ = 20;
 const GRAPH_MAX_HZ = 20000;
 const CURVE_POINTS = 280;
@@ -247,13 +258,30 @@ export const EqGraph = ({ bands, getSpectrum, children }: EqGraphProps) => {
                     height={height}
                     className="absolute inset-0"
                 >
-                    <line
-                        x1={0}
-                        x2={GRAPH_WIDTH}
-                        y1={height / 2}
-                        y2={height / 2}
-                        className="stroke-white/6"
-                    />
+                    {GRID_GAINS.map((gain) => (
+                        <g key={gain}>
+                            <line
+                                x1={0}
+                                x2={GRAPH_WIDTH}
+                                y1={scale.gainToY(gain)}
+                                y2={scale.gainToY(gain)}
+                                className={
+                                    gain === 0
+                                        ? "stroke-white/10"
+                                        : "stroke-white/5"
+                                }
+                            />
+                            {/* At the right, where the spectrum is thinnest. */}
+                            <text
+                                x={GRAPH_WIDTH - 5}
+                                y={scale.gainToY(gain) - 5}
+                                textAnchor="end"
+                                className="fill-faint-foreground font-mono text-[8px]"
+                            >
+                                {gain > 0 ? `+${gain}` : gain}
+                            </text>
+                        </g>
+                    ))}
 
                     {GRID_FREQUENCIES.map((frequency) => (
                         <line
