@@ -7,7 +7,10 @@ interface TrackKindIconProps extends TrackControlProps {
     className?: string;
 }
 
-/** Tells audio, instrument and bus tracks apart. The master shows none. */
+/**
+ * Tells audio, instrument and bus tracks apart, in the track's colour. The
+ * master shows none.
+ */
 export const TrackKindIcon = ({ track, className }: TrackKindIconProps) => {
     if (track.isMaster) {
         return null;
@@ -27,7 +30,9 @@ export const TrackKindIcon = ({ track, className }: TrackKindIconProps) => {
             role="img"
             aria-label={title}
             title={title}
-            className={cn("shrink-0 text-faint-foreground", className)}
+            className={cn("shrink-0", className)}
+            // In the track's own colour, like its stripe and its regions.
+            style={{ color: track.color }}
         >
             <Icon className="size-3" />
         </span>
