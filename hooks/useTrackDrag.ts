@@ -1,6 +1,11 @@
 import { useDaw, type TrackSelectMode } from "@/hooks/useDaw";
 import type { Track } from "@/lib/daw/tracks";
-import { PointerEvent as ReactPointerEvent } from "react";
+import {
+    PointerEvent as ReactPointerEvent,
+    useCallback,
+    useEffect,
+    useRef,
+} from "react";
 import { isControl, isFromPortal, useReorderDrag } from "./useReorderDrag";
 
 /**
@@ -63,13 +68,22 @@ export const useTrackDrag = ({
         trackId: drag.itemId,
         targetIndex: drag.targetIndex,
     };
+    const latestStartDrag = useRef(startDrag);
 
-    return {
-        drag: trackDrag,
-        startDrag: (event: ReactPointerEvent, track: Track) => {
+    useEffect(() => {
+        latestStartDrag.current = startDrag;
+    });
+
+    // The same function on every render, so memoised rows and strips that
+    // receive it don't re-render, while it still starts the latest drag.
+    const startTrackDrag = useCallback(
+        (event: ReactPointerEvent, track: Track) => {
             if (!track.isMaster) {
-                startDrag(event, track.id);
+                latestStartDrag.current(event, track.id);
             }
         },
-    };
+        []
+    );
+
+    return { drag: trackDrag, startDrag: startTrackDrag };
 };

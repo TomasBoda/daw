@@ -1,11 +1,5 @@
 import * as Tone from "tone";
-import {
-    DEFAULT_BPM,
-    MASTER_TRACK_ID,
-    MIN_VOLUME_DB,
-    QUEUE_AHEAD_SECONDS,
-    REGION_FADE_SECONDS,
-} from "../constants";
+import { DEFAULT_BPM, MASTER_TRACK_ID, MIN_VOLUME_DB } from "../constants";
 import type { EffectProcessor } from "./effects/effect";
 import { getEffectDefinition } from "./effects/registry";
 import type {
@@ -18,7 +12,22 @@ import { LibraryPreview } from "./library/preview";
 import { Metronome } from "./metronome";
 import { DEFAULT_VELOCITY } from "./midi";
 import { NoteScheduler, type NoteSource } from "./noteScheduler";
-import { stretchAudio } from "./stretch/stretchAudio";
+import { pruneAudioCache } from "./streaming/audioCache";
+import {
+    clearBlockCache,
+    getFirstBlock,
+    type AudioSource,
+} from "./streaming/audioSource";
+import {
+    prepareAudio,
+    prepareStretchedAudio,
+    type PreparedAudio,
+} from "./streaming/prepareAudio";
+import {
+    RegionStreamer,
+    type StreamContext,
+    type StreamVoice,
+} from "./streaming/regionStreamer";
 import type { Loop } from "./timeline";
 import {
     createId,
@@ -26,17 +35,10 @@ import {
     type EffectInstance,
     type InstrumentInstance,
     type MidiRegion,
-    type RegionRange,
     type Track,
 } from "./tracks";
-import { createWaveform } from "./waveform";
 
 export type TransportState = "stopped" | "playing" | "paused";
-
-interface DecodedAudio {
-    file: File;
-    buffer: AudioBuffer;
-}
 
 /** Audio an import added, or found already in the song. */
 export interface ImportedAudio {
@@ -89,11 +91,10 @@ interface TrackChannel {
     levelReadAt: number;
 }
 
-interface RegionVoice extends RegionRange {
-    player: Tone.Player;
+interface RegionVoice extends StreamVoice {
     trackId: string;
-    /** Which audio the player holds, from `getStretchKey`. */
-    bufferKey: string;
+    /** Which audio the region plays, from `getStretchKey`. */
+    sourceKey: string;
 }
 
 type StretchedAudio = Pick<AudioRegion, "audioId" | "stretch">;
@@ -103,8 +104,26 @@ const getStretchKey = ({ audioId, stretch }: StretchedAudio) =>
 
 type Listener = () => void;
 
-/** Gives Web Audio time to schedule every player on the same sample. */
+/** Gives Web Audio time to schedule every region on the same sample. */
 const START_DELAY = 0.05;
+/**
+ * How far ahead regions are queued and their audio read from disk: this much
+ * at first, so starting or moving the playhead reads little at once...
+ */
+const MIN_REGION_QUEUE_AHEAD = 1.5;
+/**
+ * ...growing to this much as playback carries on. Queued audio plays even
+ * while the page is busy, so a long lead rides out a stalled page, as when it
+ * redraws a large song. Each pass can still be cut short, so edits are heard
+ * at once.
+ */
+const MAX_REGION_QUEUE_AHEAD = 5;
+/** Audio read before playback starts, so the first moments aren't missed. */
+const PRELOAD_SECONDS = 0.25;
+/** Playback waits at most this long for its first audio to be read. */
+const PRELOAD_TIMEOUT_MS = 1500;
+/** How long after a project opens unused cached audio is cleaned up. */
+const PRUNE_DELAY_MS = 10_000;
 const VOLUME_RAMP = 0.02;
 /** Long enough to see every sample between two animation frames. */
 const METER_SAMPLES = 1024;
@@ -115,22 +134,29 @@ const AUDITION_SECONDS = 0.3;
 const AUDITION_DELAY = 0.01;
 
 /**
- * Owns all Tone.js objects: one channel and effect chain per track, and one
- * player per region. Every track feeds the master track's chain. React holds
- * the song state and pushes it here with `syncTracks`. The transport lives here
- * so the playhead can update every frame without re-rendering the whole app.
+ * Owns all Tone.js objects: one channel and effect chain per track, and the
+ * streaming of each region's audio. Every track feeds the master track's
+ * chain. React holds the song state and pushes it here with `syncTracks`. The
+ * transport lives here so the playhead can update every frame without
+ * re-rendering the whole app.
  */
 export class DawEngine {
-    private buffers = new Map<string, AudioBuffer>();
+    /**
+     * Each audio's samples, read a block at a time from the disk cache as it
+     * plays, so a long song never has to fit in memory.
+     */
+    private sources = new Map<string, AudioSource>();
+    /** Each audio's entry in the disk cache, or null if it's in memory. */
+    private cacheKeys = new Map<string, string | null>();
     /**
      * Stretched copies of the audio, by `getStretchKey`. Each is rendered
      * before any region refers to it, so playback never waits for one.
      */
-    private stretchedBuffers = new Map<string, AudioBuffer>();
+    private stretchedSources = new Map<string, AudioSource>();
     private pendingStretches = new Map<string, Promise<void>>();
     /**
-     * The original files, which is what a saved project contains: a copy in
-     * memory, or the file in the project folder once it has been written.
+     * The original files, which is what a saved project contains: the
+     * project folder's file, or else a copy in the disk cache (or memory).
      */
     private audioFiles = new Map<string, File>();
     /** Each import by its content, so the same audio is only kept once. */
@@ -140,6 +166,19 @@ export class DawEngine {
     private waveforms = new Map<string, string>();
     private channels = new Map<string, TrackChannel>();
     private regionVoices = new Map<string, RegionVoice>();
+    private streamer = new RegionStreamer(
+        () => Tone.getContext().rawContext as unknown as StreamContext
+    );
+    /**
+     * Whether regions are being streamed: playing, and past waiting for the
+     * first audio to be read.
+     */
+    private isStreaming = false;
+    /** The audio time playback last started or moved at, for the lead. */
+    private streamStartedAt = 0;
+    /** Counts starts, so a start still reading audio can tell it's stale. */
+    private startCount = 0;
+    private pruneTimer: ReturnType<typeof setTimeout> | null = null;
     private position = 0;
     /** Where Stop returns to: the last position the user moved the playhead to. */
     private returnPosition = 0;
@@ -150,10 +189,6 @@ export class DawEngine {
      * past the loop's end, and `wrapPosition` folds that back into the loop.
      */
     private activeLoop: Loop | null = null;
-    /** The audio time of the next repeat that hasn't been queued yet. */
-    private nextLoopStart = 0;
-    /** The audio time of the latest repeat already queued. */
-    private queuedLoopStart: number | null = null;
     private queueTimer: number | null = null;
     private metronome = new Metronome();
     private notes = new NoteScheduler();
@@ -174,8 +209,7 @@ export class DawEngine {
      * and a saved project holds one file.
      */
     async importAudio(file: File): Promise<ImportedAudio> {
-        const bytes = await file.arrayBuffer();
-        const hash = await hashBytes(bytes);
+        const hash = await hashBytes(await file.arrayBuffer());
 
         for (;;) {
             const known = this.importsByHash.get(hash);
@@ -187,7 +221,7 @@ export class DawEngine {
             const found = await known.catch(() => null);
 
             // Audio released since, or an import that failed, doesn't count.
-            if (found && this.buffers.has(found.audioId)) {
+            if (found && this.sources.has(found.audioId)) {
                 return found;
             }
 
@@ -198,31 +232,27 @@ export class DawEngine {
 
         // Registered before any await, so a second import of the same audio
         // made meanwhile waits for this one rather than decoding it again.
-        const imported = this.addImport(file, bytes, hash);
+        const imported = this.addImport(file, hash);
 
         this.importsByHash.set(hash, imported);
 
         return imported;
     }
 
-    private async addImport(
-        file: File,
-        bytes: ArrayBuffer,
-        hash: string
-    ): Promise<ImportedAudio> {
-        const existing = await this.findAudio(bytes.byteLength, hash);
+    private async addImport(file: File, hash: string): Promise<ImportedAudio> {
+        const existing = await this.findAudio(file.size, hash);
 
         if (existing) {
             return existing;
         }
 
         const audioId = createId("audio");
-        const audio = await this.decode(file, bytes, true);
+        const audio = await this.prepare(file, false);
 
         this.storeAudio(audioId, audio);
         this.audioHashes.set(audioId, Promise.resolve(hash));
 
-        return { audioId, duration: audio.buffer.duration };
+        return { audioId, duration: audio.source.duration };
     }
 
     /** Opened audio is only read and hashed when an import is its size. */
@@ -239,10 +269,10 @@ export class DawEngine {
                 this.audioHashes.set(audioId, known);
             }
 
-            const buffer = this.buffers.get(audioId);
+            const source = this.sources.get(audioId);
 
-            if (buffer && (await known.catch(() => null)) === hash) {
-                return { audioId, duration: buffer.duration };
+            if (source && (await known.catch(() => null)) === hash) {
+                return { audioId, duration: source.duration };
             }
         }
 
@@ -250,8 +280,9 @@ export class DawEngine {
     }
 
     /**
-     * Keeps the project folder's copy of the audio instead of the one in
-     * memory, which frees that memory, as the folder's file never changes.
+     * Keeps the project folder's copy of the audio instead of the one in the
+     * cache or memory, which frees that memory, as the folder's file never
+     * changes.
      */
     setAudioFile(audioId: string, file: File) {
         if (this.audioFiles.has(audioId)) {
@@ -262,14 +293,15 @@ export class DawEngine {
     /** Forgets audio the song no longer uses, whose file has been deleted. */
     releaseAudio(audioIds: Iterable<string>) {
         for (const audioId of audioIds) {
-            this.buffers.delete(audioId);
+            this.sources.delete(audioId);
+            this.cacheKeys.delete(audioId);
             this.audioFiles.delete(audioId);
             this.audioHashes.delete(audioId);
             this.waveforms.delete(audioId);
 
-            for (const key of this.stretchedBuffers.keys()) {
+            for (const key of this.stretchedSources.keys()) {
                 if (key.startsWith(`${audioId}@`)) {
-                    this.stretchedBuffers.delete(key);
+                    this.stretchedSources.delete(key);
                 }
             }
         }
@@ -282,22 +314,28 @@ export class DawEngine {
     prepareStretch(audio: StretchedAudio) {
         const key = getStretchKey(audio);
 
-        if (audio.stretch === 1 || this.stretchedBuffers.has(key)) {
+        if (audio.stretch === 1 || this.stretchedSources.has(key)) {
             return Promise.resolve();
         }
 
         let pending = this.pendingStretches.get(key);
 
         if (!pending) {
-            const buffer = this.buffers.get(audio.audioId);
+            const source = this.sources.get(audio.audioId);
 
-            if (!buffer) {
+            if (!source) {
                 return Promise.reject(new Error("The audio isn't loaded"));
             }
 
-            pending = stretchAudio(buffer, audio.stretch)
+            pending = prepareStretchedAudio(
+                { source, cacheKey: this.cacheKeys.get(audio.audioId) ?? null },
+                audio.stretch
+            )
                 .then((stretched) => {
-                    this.stretchedBuffers.set(key, stretched);
+                    // Unless the audio was released meanwhile.
+                    if (this.sources.get(audio.audioId) === source) {
+                        this.stretchedSources.set(key, stretched);
+                    }
                 })
                 .finally(() => this.pendingStretches.delete(key));
             this.pendingStretches.set(key, pending);
@@ -308,9 +346,9 @@ export class DawEngine {
 
     /**
      * Clears the whole song and keeps only these files, with the stretched
-     * audio its regions need. Decoding and stretching come first, so a damaged
-     * file leaves the current song playing untouched. Once `signal` aborts, it
-     * throws instead of replacing anything.
+     * audio its regions need. Preparing the audio comes first, so a damaged
+     * file leaves the current song playing untouched. Once `signal` aborts,
+     * it throws instead of replacing anything.
      */
     async replaceAudio(
         files: Map<string, File>,
@@ -324,35 +362,29 @@ export class DawEngine {
             stretched?: StretchedAudio[];
             /**
              * Whether the files are the project folder's own, which never
-             * change, so they needn't be copied into memory.
+             * change, so they needn't be copied.
              */
             isOwned?: boolean;
-            /** Receives how many of the files have decoded so far. */
-            onProgress?: (decoded: number, total: number) => void;
+            /** Receives how many of the files are ready so far. */
+            onProgress?: (prepared: number, total: number) => void;
         } = {}
     ) {
         // Everything is scheduled by hand, so Tone's scheduling lookahead would
         // only make the transport report a position ahead of what is audible.
         Tone.getContext().lookAhead = 0;
 
-        let decodedCount = 0;
-        const decoded = await Promise.all(
-            [...files].map(async ([audioId, file]) => {
-                const audio = await this.decode(
-                    file,
-                    await file.arrayBuffer(),
-                    !isOwned
-                );
+        let preparedCount = 0;
+        const prepared = new Map(
+            await Promise.all(
+                [...files].map(async ([audioId, file]) => {
+                    const audio = await this.prepare(file, isOwned);
 
-                decodedCount++;
-                onProgress?.(decodedCount, files.size);
+                    preparedCount++;
+                    onProgress?.(preparedCount, files.size);
 
-                return [audioId, audio] as const;
-            })
-        );
-
-        const buffers = new Map(
-            decoded.map(([audioId, { buffer }]) => [audioId, buffer])
+                    return [audioId, audio] as const;
+                })
+            )
         );
         const needed = new Map(
             stretched
@@ -361,30 +393,33 @@ export class DawEngine {
         );
         const rendered = await Promise.all(
             [...needed].map(async ([key, { audioId, stretch }]) => {
-                const buffer = buffers.get(audioId);
+                const audio = prepared.get(audioId);
 
-                if (!buffer) {
+                if (!audio) {
                     throw new Error(`No audio to stretch for ${key}`);
                 }
 
-                return [key, await stretchAudio(buffer, stretch)] as const;
+                return [
+                    key,
+                    await prepareStretchedAudio(audio, stretch),
+                ] as const;
             })
         );
 
         // A song that loaded meanwhile must not lose its audio to this one.
         signal?.throwIfAborted();
         this.unload();
-        decoded.forEach(([audioId, audio]) => {
+        prepared.forEach((audio, audioId) => {
             this.storeAudio(audioId, audio);
         });
-        rendered.forEach(([key, buffer]) => {
-            this.stretchedBuffers.set(key, buffer);
+        rendered.forEach(([key, source]) => {
+            this.stretchedSources.set(key, source);
         });
+        this.schedulePrune();
     }
 
     unload() {
         this.haltTransport();
-        this.regionVoices.forEach(({ player }) => player.dispose());
         this.regionVoices.clear();
         this.channels.forEach(
             ({ input, instrument, effects, channel, meter }) => {
@@ -397,12 +432,14 @@ export class DawEngine {
         );
         this.channels.clear();
         this.metronome.dispose();
-        this.buffers.clear();
-        this.stretchedBuffers.clear();
+        this.sources.clear();
+        this.cacheKeys.clear();
+        this.stretchedSources.clear();
         this.audioFiles.clear();
         this.importsByHash.clear();
         this.audioHashes.clear();
         this.waveforms.clear();
+        clearBlockCache();
         this.returnPosition = 0;
         this.moveTransport(0);
         this.setTransportState("stopped");
@@ -474,16 +511,17 @@ export class DawEngine {
 
         this.loop = loop;
         transport.seconds = position;
-        this.armLoop(position, now);
+        this.armLoop(position);
         this.metronome.arm(position, now);
         this.rearmNotes(position, now);
-        this.regionVoices.forEach((voice) => {
-            this.scheduleVoice(
-                voice,
-                now + START_DELAY,
-                this.wrapPosition(position + START_DELAY)
-            );
-        });
+
+        if (this.isStreaming) {
+            const when = now + START_DELAY;
+
+            this.streamer.cutAll(when);
+            this.streamer.arm(this.wrapPosition(position + START_DELAY), when);
+            this.queueRegions();
+        }
     }
 
     /**
@@ -583,7 +621,7 @@ export class DawEngine {
 
         // The user may have stopped again while the context was resuming.
         if (this.getTransportState() === "playing") {
-            this.startTransport();
+            await this.startTransport();
         }
     };
 
@@ -668,7 +706,7 @@ export class DawEngine {
         tracks: Track[],
         options: Omit<Parameters<typeof renderSong>[2], "bpm">
     ) =>
-        renderSong(tracks, this.getRegionBuffer, {
+        renderSong(tracks, this.getRegionSource, {
             ...options,
             bpm: this.bpm,
         });
@@ -718,37 +756,56 @@ export class DawEngine {
         }
     };
 
-    /**
-     * Keeps a copy of the bytes when asked, as a file the user picked may
-     * change or vanish on disk.
-     */
-    private async decode(
-        file: File,
-        bytes: ArrayBuffer,
-        keepCopy: boolean
-    ): Promise<DecodedAudio> {
-        // Decoding empties `bytes`, so this has to be copied before that.
-        const stored = keepCopy
-            ? new File([bytes], file.name, { type: file.type })
-            : file;
+    /** Makes a file playable, from the disk cache where it can. */
+    private prepare(file: File, isOwned: boolean) {
+        const context = Tone.getContext();
 
-        return {
-            file: stored,
-            buffer: await Tone.getContext().decodeAudioData(bytes),
-        };
+        return prepareAudio(file, {
+            isOwned,
+            sampleRate: context.sampleRate,
+            decode: (bytes) => context.decodeAudioData(bytes),
+        });
     }
 
-    private storeAudio(audioId: string, { file, buffer }: DecodedAudio) {
-        this.buffers.set(audioId, buffer);
+    private storeAudio(
+        audioId: string,
+        { file, source, waveform, cacheKey }: PreparedAudio
+    ) {
+        this.sources.set(audioId, source);
+        this.cacheKeys.set(audioId, cacheKey);
         this.audioFiles.set(audioId, file);
-        this.waveforms.set(audioId, createWaveform(buffer));
+        this.waveforms.set(audioId, waveform);
+    }
+
+    /**
+     * Once the project has settled, deletes cached audio that no project has
+     * used for a long while.
+     */
+    private schedulePrune() {
+        if (this.pruneTimer !== null) {
+            clearTimeout(this.pruneTimer);
+        }
+
+        this.pruneTimer = setTimeout(() => {
+            this.pruneTimer = null;
+
+            const inUse = new Set(
+                [...this.cacheKeys.values()].filter(
+                    (key): key is string => key !== null
+                )
+            );
+
+            pruneAudioCache(inUse).catch((error: unknown) =>
+                console.warn("Couldn't clean up cached audio", error)
+            );
+        }, PRUNE_DELAY_MS);
     }
 
     /** The audio a region plays: its original, or its stretched copy. */
-    private getRegionBuffer = (region: StretchedAudio) =>
+    private getRegionSource = (region: StretchedAudio) =>
         region.stretch === 1
-            ? this.buffers.get(region.audioId)
-            : this.stretchedBuffers.get(getStretchKey(region));
+            ? this.sources.get(region.audioId)
+            : this.stretchedSources.get(getStretchKey(region));
 
     private getChannel(trackId: string): TrackChannel {
         return this.channels.get(trackId) ?? this.createChannel(trackId);
@@ -882,52 +939,44 @@ export class DawEngine {
         trackId: string,
         destination: Tone.ToneAudioNode
     ) {
-        let voice = this.regionVoices.get(region.id);
-        const buffer = this.getRegionBuffer(region);
-        const bufferKey = getStretchKey(region);
+        const voice = this.regionVoices.get(region.id);
+        const source = this.getRegionSource(region);
+        const sourceKey = getStretchKey(region);
 
-        if (!buffer) {
+        if (!source) {
             return;
         }
 
         if (!voice) {
-            voice = {
-                player: new Tone.Player({
-                    url: buffer,
-                    fadeIn: REGION_FADE_SECONDS,
-                    fadeOut: REGION_FADE_SECONDS,
-                }).connect(destination),
+            const created: RegionVoice = {
+                source,
+                sourceKey,
+                destination,
                 trackId,
-                bufferKey,
                 startTime: region.startTime,
                 offset: region.offset,
                 duration: region.duration,
+                runs: new Set(),
             };
-            this.regionVoices.set(region.id, voice);
-            this.rescheduleVoice(voice);
+
+            this.regionVoices.set(region.id, created);
+            this.rescheduleVoice(created);
 
             return;
         }
 
-        if (voice.trackId !== trackId) {
-            voice.player.disconnect();
-            voice.player.connect(destination);
-            voice.trackId = trackId;
-        }
-
-        const isRestretched = voice.bufferKey !== bufferKey;
-
-        if (isRestretched) {
-            voice.player.buffer = new Tone.ToneAudioBuffer(buffer);
-            voice.bufferKey = bufferKey;
-        }
-
         if (
-            isRestretched ||
+            voice.trackId !== trackId ||
+            voice.sourceKey !== sourceKey ||
+            voice.source !== source ||
             voice.startTime !== region.startTime ||
             voice.offset !== region.offset ||
             voice.duration !== region.duration
         ) {
+            voice.trackId = trackId;
+            voice.destination = destination;
+            voice.sourceKey = sourceKey;
+            voice.source = source;
             voice.startTime = region.startTime;
             voice.offset = region.offset;
             voice.duration = region.duration;
@@ -967,28 +1016,42 @@ export class DawEngine {
             tracks.flatMap(({ regions }) => regions.map(({ id }) => id))
         );
 
-        this.regionVoices.forEach(({ player }, regionId) => {
+        this.regionVoices.forEach((voice, regionId) => {
             if (!regionIds.has(regionId)) {
-                player.dispose();
+                this.streamer.cutVoice(voice, Tone.now());
                 this.regionVoices.delete(regionId);
             }
         });
     }
 
-    private startTransport() {
+    /**
+     * Starts the transport once the audio due first has been read, so the
+     * start of playback isn't missed while it loads.
+     */
+    private async startTransport() {
+        const start = ++this.startCount;
+        const position = Tone.getTransport().seconds;
+
+        await this.preloadRegions(position);
+
+        // Stopped, paused or moved meanwhile.
+        if (start !== this.startCount || this.transportState !== "playing") {
+            return;
+        }
+
         const transport = Tone.getTransport();
         const startAt = Tone.now() + START_DELAY;
-        const position = transport.seconds;
 
         transport.start(startAt);
-        this.armLoop(position, startAt);
+        this.armLoop(position);
         this.metronome.arm(position, startAt);
         this.metronome.queue(this.activeLoop);
         this.notes.arm(position, startAt);
         this.queueNotes();
-        this.regionVoices.forEach((voice) => {
-            this.scheduleVoice(voice, startAt, position);
-        });
+        this.isStreaming = true;
+        this.streamStartedAt = startAt;
+        this.streamer.arm(position, startAt);
+        this.queueRegions();
         // Unlike animation frames, this keeps running in a background tab.
         this.queueTimer = Tone.getContext().setInterval(
             this.queueAhead,
@@ -997,18 +1060,56 @@ export class DawEngine {
         this.frame = requestAnimationFrame(this.tick);
     }
 
+    /** Reads the first audio of every region playing from `position`. */
+    private async preloadRegions(position: number) {
+        const reads: Promise<unknown>[] = [];
+
+        this.regionVoices.forEach(({ source, startTime, offset, duration }) => {
+            const from = Math.max(position, startTime);
+
+            if (
+                from >= startTime + duration ||
+                from >= position + PRELOAD_SECONDS
+            ) {
+                return;
+            }
+
+            const seconds = offset + from - startTime;
+            const last = getFirstBlock(source, seconds + PRELOAD_SECONDS);
+
+            for (
+                let index = getFirstBlock(source, seconds);
+                index <= last;
+                index++
+            ) {
+                reads.push(source.readBlock(index).catch(() => null));
+            }
+        });
+
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+
+        await Promise.race([
+            Promise.all(reads),
+            new Promise((resolve) => {
+                timeout = setTimeout(resolve, PRELOAD_TIMEOUT_MS);
+            }),
+        ]);
+        clearTimeout(timeout);
+    }
+
     private haltTransport() {
         const transport = Tone.getTransport();
         const position = this.wrapPosition(transport.seconds);
 
+        this.startCount++;
         // Unlike pause(), stop() also cancels a start that is still pending.
         transport.stop();
         transport.seconds = position;
-        this.regionVoices.forEach(({ player }) => player.stop());
+        this.streamer.cutAll(Tone.now());
+        this.isStreaming = false;
         this.metronome.cancelUpcoming();
         this.silenceInstruments();
         this.activeLoop = null;
-        this.queuedLoopStart = null;
 
         if (this.queueTimer !== null) {
             Tone.getContext().clearInterval(this.queueTimer);
@@ -1022,14 +1123,9 @@ export class DawEngine {
     }
 
     /** Starts following the loop, unless playback is already past its end. */
-    private armLoop(position: number, time: number) {
+    private armLoop(position: number) {
         this.activeLoop =
             this.loop && position < this.loop.end ? this.loop : null;
-        this.queuedLoopStart = null;
-
-        if (this.activeLoop) {
-            this.nextLoopStart = time + this.activeLoop.end - position;
-        }
     }
 
     /**
@@ -1068,27 +1164,24 @@ export class DawEngine {
     }
 
     private queueAhead = () => {
-        this.queueLoopRepeats();
+        this.queueRegions();
         this.metronome.queue(this.activeLoop);
         this.queueNotes();
     };
 
-    private queueLoopRepeats() {
-        const loop = this.activeLoop;
+    private queueRegions() {
+        const now = Tone.now();
+        // The lead grows with how long playback has run, so it never jumps.
+        const lead = Math.min(
+            MIN_REGION_QUEUE_AHEAD + Math.max(now - this.streamStartedAt, 0),
+            MAX_REGION_QUEUE_AHEAD
+        );
 
-        if (!loop) {
-            return;
-        }
-
-        while (this.nextLoopStart - Tone.now() < QUEUE_AHEAD_SECONDS) {
-            const when = this.nextLoopStart;
-
-            this.regionVoices.forEach((voice) => {
-                this.scheduleVoice(voice, when, loop.start);
-            });
-            this.queuedLoopStart = when;
-            this.nextLoopStart = when + loop.end - loop.start;
-        }
+        this.streamer.queue(
+            this.regionVoices.values(),
+            this.activeLoop,
+            now + lead
+        );
     }
 
     private wrapPosition(seconds: number) {
@@ -1108,52 +1201,19 @@ export class DawEngine {
 
     /** Applies a change to a region while the song is playing. */
     private rescheduleVoice(voice: RegionVoice) {
-        if (this.transportState !== "playing") {
+        if (!this.isStreaming) {
             return;
         }
 
         const when = Tone.now() + START_DELAY;
 
-        this.scheduleVoice(
+        this.streamer.cutVoice(voice, when);
+        this.streamer.requeue(
             voice,
+            this.wrapPosition(Tone.getTransport().seconds + START_DELAY),
             when,
-            this.wrapPosition(Tone.getTransport().seconds + START_DELAY)
+            this.activeLoop
         );
-
-        // Scheduling cancels what was queued after it, so restore any repeat.
-        if (
-            this.activeLoop &&
-            this.queuedLoopStart !== null &&
-            this.queuedLoopStart > when
-        ) {
-            this.scheduleVoice(
-                voice,
-                this.queuedLoopStart,
-                this.activeLoop.start
-            );
-        }
-    }
-
-    /** (Re)starts a region so it lines up with `position` at audio time `when`. */
-    private scheduleVoice(voice: RegionVoice, when: number, position: number) {
-        const { player, startTime, offset, duration } = voice;
-        const elapsed = position - startTime;
-
-        // Stopping exactly when the new start begins leaves no gap in the audio.
-        player.stop(when);
-
-        if (
-            elapsed >= duration ||
-            (this.activeLoop && startTime >= this.activeLoop.end)
-        ) {
-            return;
-        }
-
-        if (elapsed >= 0) {
-            player.start(when, offset + elapsed, duration - elapsed);
-        } else {
-            player.start(when - elapsed, offset, duration);
-        }
     }
 
     private tick = () => {

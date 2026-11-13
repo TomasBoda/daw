@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { MAX_VOLUME_DB, MIN_VOLUME_DB } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { useEffect, useRef } from "react";
@@ -32,7 +32,7 @@ export const LevelMeter = ({
     trackId,
     orientation = "horizontal",
 }: LevelMeterProps) => {
-    const { getTrackLevel } = useDaw();
+    const { getTrackLevel } = useDawActions();
     const fillRef = useRef<HTMLDivElement>(null);
 
     // Updates the element directly, to avoid a React render on every frame.

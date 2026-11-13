@@ -1,5 +1,5 @@
 import { Slider } from "@/components/ui/slider";
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { MAX_VOLUME_DB, MIN_VOLUME_DB } from "@/lib/constants";
 import type { TrackControlProps } from "./types";
 
@@ -11,7 +11,7 @@ export const VolumeSlider = ({
     track,
     orientation = "horizontal",
 }: VolumeSliderProps) => {
-    const { setTrackVolume } = useDaw();
+    const { setTrackVolume } = useDawActions();
 
     return (
         <Slider

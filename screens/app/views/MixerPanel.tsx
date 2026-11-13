@@ -9,7 +9,8 @@ const STRIP_WIDTH = 96;
 
 /** The mixer: a channel strip per track, with the master stuck on the right. */
 export const MixerPanel = () => {
-    const { tracks } = useDaw();
+    const { tracks, selectedTrackIds } = useDaw();
+    const hasInstrumentRow = tracks.some(({ kind }) => kind === "instrument");
     const scrollerRef = useRef<HTMLDivElement>(null);
     const firstStripRef = useRef<HTMLDivElement>(null);
     const { drag, startDrag } = useTrackDrag({
@@ -34,7 +35,11 @@ export const MixerPanel = () => {
                         key={track.id}
                         className="sticky right-0 z-10 ml-auto flex border-l border-black/50 bg-surface"
                     >
-                        <ChannelStrip track={track} />
+                        <ChannelStrip
+                            track={track}
+                            isSelected={selectedTrackIds.includes(track.id)}
+                            hasInstrumentRow={hasInstrumentRow}
+                        />
                     </div>
                 ) : (
                     <div
@@ -44,8 +49,10 @@ export const MixerPanel = () => {
                     >
                         <ChannelStrip
                             track={track}
+                            isSelected={selectedTrackIds.includes(track.id)}
+                            hasInstrumentRow={hasInstrumentRow}
                             isDragged={drag?.trackId === track.id}
-                            onDragStart={(event) => startDrag(event, track)}
+                            onDragStart={startDrag}
                         />
                     </div>
                 )

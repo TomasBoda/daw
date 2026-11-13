@@ -135,20 +135,23 @@ export const EqualizerEffect = defineEffect({
     name: "Equalizer",
     params,
     createProcessor: (values): EqualizerProcessor => {
-        const low = new Tone.Filter({
+        // Not Tone.Filter, which drives each filter's settings from a signal,
+        // so the browser works out its coefficients for every sample. That
+        // made each band cost about ten times as much CPU.
+        const low = new Tone.BiquadFilter({
             type: "lowshelf",
             frequency: values.lowFrequency,
             gain: values.lowGain,
         });
 
-        const mid = new Tone.Filter({
+        const mid = new Tone.BiquadFilter({
             type: "peaking",
             frequency: values.midFrequency,
             gain: values.midGain,
             Q: values.midQ,
         });
 
-        const high = new Tone.Filter({
+        const high = new Tone.BiquadFilter({
             type: "highshelf",
             frequency: values.highFrequency,
             gain: values.highGain,

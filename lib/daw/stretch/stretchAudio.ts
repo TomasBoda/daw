@@ -32,44 +32,27 @@ const getWorker = () => {
 };
 
 /**
- * Renders a copy of `buffer` at `ratio` times its length, with its pitch kept,
- * on a worker so the page stays responsive.
+ * Renders `channels` at `ratio` times their length, with their pitch kept, on
+ * a worker so the page stays responsive. The arrays are handed to the worker,
+ * which empties them, so pass copies of anything still in use.
  */
-export const stretchAudio = (buffer: AudioBuffer, ratio: number) => {
+export const stretchChannels = (
+    channels: Float32Array[],
+    sampleRate: number,
+    ratio: number
+) => {
     const id = nextId++;
-    // Copies, as the originals stay in use and transferring would empty them.
-    const channels = Array.from(
-        { length: buffer.numberOfChannels },
-        (_, index) => buffer.getChannelData(index).slice()
-    );
-    const request: StretchRequest = {
-        id,
-        channels,
-        sampleRate: buffer.sampleRate,
-        ratio,
-    };
+    const request: StretchRequest = { id, channels, sampleRate, ratio };
 
-    return new Promise<AudioBuffer>((resolve, reject) => {
-        const finish = (stretched: Float32Array[]) => {
-            const result = new AudioBuffer({
-                numberOfChannels: stretched.length,
-                length: stretched[0].length,
-                sampleRate: buffer.sampleRate,
-            });
-
-            stretched.forEach((channel, index) =>
-                result.copyToChannel(
-                    channel as Float32Array<ArrayBuffer>,
-                    index
-                )
-            );
-            resolve(result);
-        };
-
-        pending.set(id, { resolve: finish, reject });
+    return new Promise<Float32Array<ArrayBuffer>[]>((resolve, reject) => {
+        pending.set(id, {
+            resolve: (stretched) =>
+                resolve(stretched as Float32Array<ArrayBuffer>[]),
+            reject,
+        });
         getWorker().postMessage(
             request,
-            channels.map(({ buffer: bytes }) => bytes)
+            channels.map(({ buffer: bytes }) => bytes as ArrayBuffer)
         );
     });
 };

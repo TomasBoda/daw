@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { cn } from "@/lib/utils";
 import { FocusEvent, KeyboardEvent, useState } from "react";
 import type { TrackControlProps } from "./types";
@@ -12,7 +12,7 @@ interface TrackNameProps extends TrackControlProps {
 
 /** The track's name, which turns into an input when double-clicked. */
 export const TrackName = ({ track, className }: TrackNameProps) => {
-    const { renameTrack } = useDaw();
+    const { renameTrack } = useDawActions();
     const [isEditing, setIsEditing] = useState(false);
 
     // The master's name is fixed, like Logic's Stereo Out.

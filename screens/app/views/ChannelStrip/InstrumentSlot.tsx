@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { getInstrumentDefinition } from "@/lib/daw/instruments/registry";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,7 @@ interface InstrumentSlotProps {
  * every strip's controls line up.
  */
 export const InstrumentSlot = ({ track }: InstrumentSlotProps) => {
-    const { openEffectWindow } = useDaw();
+    const { openEffectWindow } = useDawActions();
     const { instrument } = track;
     const name = instrument
         ? getInstrumentDefinition(instrument.type).name

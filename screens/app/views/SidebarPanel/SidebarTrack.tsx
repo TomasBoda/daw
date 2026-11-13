@@ -1,9 +1,9 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { getTrackSelectMode, useTrackDrag } from "@/hooks/useTrackDrag";
 import { formatVolume } from "@/lib/daw/format";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
-import { CSSProperties, PointerEvent, RefObject } from "react";
+import { CSSProperties, memo, PointerEvent, RefObject } from "react";
 import { LevelMeter } from "../TrackControls/LevelMeter";
 import { MuteSoloButtons } from "../TrackControls/MuteSoloButtons";
 import { PanKnob } from "../TrackControls/PanKnob";
@@ -15,25 +15,29 @@ import { VolumeSlider } from "../TrackControls/VolumeSlider";
 interface SidebarTrackProps {
     track: Track;
     index: number;
-    drag: ReturnType<typeof useTrackDrag>["drag"];
+    isSelected: boolean;
+    isDragged: boolean;
     startDrag: ReturnType<typeof useTrackDrag>["startDrag"];
     ref?: RefObject<HTMLDivElement | null>;
 }
 
-/** A track's header row: name, menu, mute and solo, fader, meter and pan. */
-export const SidebarTrack = ({
+/**
+ * A track's header row: name, menu, mute and solo, fader, meter and pan.
+ * Memoised, and its controls only read the DAW's actions, so a change to
+ * another track, or to an effect, doesn't re-render every row.
+ */
+export const SidebarTrack = memo(function SidebarTrack({
     track,
     index,
-    drag,
+    isSelected,
+    isDragged,
     startDrag,
     ref,
-}: SidebarTrackProps) => {
-    const daw = useDaw();
-
-    const isSelected = daw.selectedTrackIds.includes(track.id);
+}: SidebarTrackProps) {
+    const { selectTrack } = useDawActions();
 
     const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-        daw.selectTrack(track.id, getTrackSelectMode(event));
+        selectTrack(track.id, getTrackSelectMode(event));
         startDrag(event, track);
     };
 
@@ -43,7 +47,7 @@ export const SidebarTrack = ({
             className={cn(
                 "group relative flex h-20 flex-col justify-center gap-3 border-b border-white/5 pr-2.5 pl-4 select-none",
                 isSelected ? "bg-white/5.5" : "hover:bg-white/2",
-                drag?.trackId === track.id && "opacity-45"
+                isDragged && "opacity-45"
             )}
             style={{ "--track": track.color } as CSSProperties}
             onPointerDown={onPointerDown}
@@ -89,4 +93,4 @@ export const SidebarTrack = ({
             </div>
         </div>
     );
-};
+});

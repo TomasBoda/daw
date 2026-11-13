@@ -3,7 +3,6 @@ import {
     MAX_TAIL_SECONDS,
     MIN_VOLUME_DB,
     MP3_BITRATES,
-    REGION_FADE_SECONDS,
     WAV_BIT_DEPTHS,
 } from "../constants";
 import type { AudioFormat } from "./audioEncoding";
@@ -13,7 +12,17 @@ import { getEffectDefinition } from "./effects/registry";
 import type { InstrumentProcessor } from "./instruments/instrument";
 import { getInstrumentDefinition } from "./instruments/registry";
 import { getNoteTime, isNoteInRegion } from "./midi";
+import type { AudioSource } from "./streaming/audioSource";
+import { RegionRun, type StreamContext } from "./streaming/regionStreamer";
 import { getSecondsPerBeat } from "./timeline";
+
+/**
+ * How much audio a bounce reads at a time. It pauses rendering at each step to
+ * read the next, so a long song never has to be in memory all at once.
+ */
+const READ_STEP_SECONDS = 5;
+/** The frames Web Audio renders at a time, which pauses are rounded up to. */
+const RENDER_QUANTUM = 128;
 
 /** Below what 16-bit audio can represent, so trimming it loses nothing. */
 const SILENCE_LEVEL = 10 ** (-96 / 20);
@@ -58,6 +67,7 @@ const isSilent = (track: Track, isAnyTrackSoloed: boolean) =>
 interface OfflineGraph {
     nodes: Tone.ToneAudioNode[];
     processors: (EffectProcessor | InstrumentProcessor)[];
+    runs: RegionRun[];
 }
 
 /**
@@ -143,12 +153,13 @@ const connectChain = (
  */
 const buildGraph = (
     tracks: Track[],
-    getBuffer: (region: AudioRegion) => AudioBuffer | undefined,
+    getSource: (region: AudioRegion) => AudioSource | undefined,
+    context: StreamContext,
     span: RenderSpan,
     bpm: number
 ): OfflineGraph => {
     const { start, end } = span;
-    const graph: OfflineGraph = { nodes: [], processors: [] };
+    const graph: OfflineGraph = { nodes: [], processors: [], runs: [] };
     const master = tracks.find(({ isMaster }) => isMaster) as Track;
     const isAnyTrackSoloed = tracks.some(
         ({ isMaster, soloed }) => !isMaster && soloed
@@ -183,10 +194,10 @@ const buildGraph = (
                 continue;
             }
 
-            const buffer = getBuffer(region);
+            const source = getSource(region);
             const regionEnd = region.startTime + region.duration;
 
-            if (!buffer || regionEnd <= start || region.startTime >= end) {
+            if (!source || regionEnd <= start || region.startTime >= end) {
                 continue;
             }
 
@@ -195,18 +206,18 @@ const buildGraph = (
             const skipped = Math.max(start - region.startTime, 0);
             const playStart = region.startTime + skipped;
 
-            const player = new Tone.Player({
-                url: buffer,
-                fadeIn: REGION_FADE_SECONDS,
-                fadeOut: REGION_FADE_SECONDS,
-            }).connect(input);
-
-            player.start(
-                playStart - start,
-                region.offset + skipped,
-                Math.min(regionEnd, end) - playStart
+            graph.runs.push(
+                new RegionRun(context, {
+                    source,
+                    destination: input,
+                    when: playStart - start,
+                    start: region.offset + skipped,
+                    end:
+                        region.offset +
+                        Math.min(regionEnd, end) -
+                        region.startTime,
+                })
             );
-            graph.nodes.push(player);
         }
     }
 
@@ -287,7 +298,7 @@ interface RenderOptions {
  */
 export const renderSong = async (
     tracks: Track[],
-    getBuffer: (region: AudioRegion) => AudioBuffer | undefined,
+    getSource: (region: AudioRegion) => AudioSource | undefined,
     { span, sampleRate, includeTail, bpm }: RenderOptions
 ): Promise<AudioBuffer | null> => {
     const spanSeconds = span.end - span.start;
@@ -296,11 +307,15 @@ export const renderSong = async (
         return null;
     }
 
-    const offline = new Tone.OfflineContext(
+    const renderSeconds = spanSeconds + (includeTail ? MAX_TAIL_SECONDS : 0);
+    // A plain context rather than Tone's own, which has no `suspend`, so
+    // rendering can pause while the next audio is read.
+    const raw = new OfflineAudioContext(
         2,
-        spanSeconds + (includeTail ? MAX_TAIL_SECONDS : 0),
+        Math.floor(renderSeconds * sampleRate),
         sampleRate
     );
+    const offline = new Tone.OfflineContext(raw);
     const live = Tone.getContext();
     let graph: OfflineGraph;
 
@@ -309,7 +324,7 @@ export const renderSong = async (
     Tone.setContext(offline);
 
     try {
-        graph = buildGraph(tracks, getBuffer, span, bpm);
+        graph = buildGraph(tracks, getSource, raw, span, bpm);
     } finally {
         Tone.setContext(live);
     }
@@ -317,7 +332,38 @@ export const renderSong = async (
     try {
         await Promise.all(graph.processors.map(({ ready }) => ready));
 
+        const readUntil = (time: number) =>
+            Promise.all(graph.runs.map((run) => run.schedule(time)));
+        let failure: unknown = null;
+
+        await readUntil(READ_STEP_SECONDS * 2);
+
+        // Each pause reads the audio due a step after the next one, so every
+        // block starts well after rendering has reached it.
+        for (
+            let time = READ_STEP_SECONDS;
+            // Pauses fall on render quanta, and one past the end is refused.
+            Math.ceil((time * sampleRate) / RENDER_QUANTUM) * RENDER_QUANTUM <
+            raw.length;
+            time += READ_STEP_SECONDS
+        ) {
+            raw.suspend(time)
+                .then(() => readUntil(time + READ_STEP_SECONDS * 2))
+                .catch((error: unknown) => {
+                    failure ??= error;
+                })
+                .finally(() =>
+                    raw.resume().catch((error: unknown) => {
+                        failure ??= error;
+                    })
+                );
+        }
+
         const rendered = (await offline.render()).get() as AudioBuffer;
+
+        if (failure) {
+            throw failure;
+        }
 
         return includeTail ? trimTail(rendered, spanSeconds) : rendered;
     } finally {

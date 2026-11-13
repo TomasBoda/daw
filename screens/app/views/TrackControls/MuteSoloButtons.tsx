@@ -1,9 +1,9 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { StateKey } from "./StateKey";
 import type { TrackControlProps } from "./types";
 
 export const MuteSoloButtons = ({ track }: TrackControlProps) => {
-    const { toggleTrackMute, toggleTrackSolo } = useDaw();
+    const { toggleTrackMute, toggleTrackSolo } = useDawActions();
 
     return (
         <div className="flex items-center gap-1">

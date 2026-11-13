@@ -12,7 +12,7 @@ import {
     DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { TRACK_COLORS } from "@/lib/constants";
 import {
     CopyPlus,
@@ -29,7 +29,7 @@ import type { TrackControlProps } from "./types";
 
 /** Opens on hover beside the menu, like Track Color, to swap the instrument. */
 const TrackInstrumentMenu = ({ track }: TrackControlProps) => {
-    const { setTrackInstrument } = useDaw();
+    const { setTrackInstrument } = useDawActions();
 
     if (!track.instrument) {
         return null;
@@ -57,7 +57,7 @@ const TrackInstrumentMenu = ({ track }: TrackControlProps) => {
  * nothing checked.
  */
 const TrackColorMenu = ({ track }: TrackControlProps) => {
-    const { setTrackColor } = useDaw();
+    const { setTrackColor } = useDawActions();
 
     return (
         <DropdownMenuSub>
@@ -97,7 +97,8 @@ const TrackColorMenu = ({ track }: TrackControlProps) => {
  * track), duplicating, colour and deleting.
  */
 export const TrackMenu = ({ track }: TrackControlProps) => {
-    const { importAudio, duplicateTrack, requestTrackRemoval } = useDaw();
+    const { importAudio, duplicateTrack, requestTrackRemoval } =
+        useDawActions();
     // Outside the menu, so it still exists after the menu closes.
     const inputRef = useRef<HTMLInputElement>(null);
 

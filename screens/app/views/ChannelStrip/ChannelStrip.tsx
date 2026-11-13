@@ -1,9 +1,9 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { getTrackSelectMode } from "@/hooks/useTrackDrag";
 import { formatPan, formatVolume } from "@/lib/daw/format";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
-import { CSSProperties, PointerEvent } from "react";
+import { CSSProperties, memo, PointerEvent } from "react";
 import { LevelMeter } from "../TrackControls/LevelMeter";
 import { MuteSoloButtons } from "../TrackControls/MuteSoloButtons";
 import { PanKnob } from "../TrackControls/PanKnob";
@@ -15,25 +15,35 @@ import { InstrumentSlot } from "./InstrumentSlot";
 
 interface ChannelStripProps {
     track: Track;
+    isSelected?: boolean;
+    /**
+     * Whether any track is an instrument track, as every strip then keeps an
+     * instrument row, so their controls line up.
+     */
+    hasInstrumentRow?: boolean;
     /**
      * The effects panel shows the effects itself, and only ever holds the
      * selected track, so its strip has no slots and no selection highlight.
      */
     isInEffectsPanel?: boolean;
     /** Lets the mixer start a drag to reorder from this strip. */
-    onDragStart?: (event: PointerEvent<HTMLDivElement>) => void;
+    onDragStart?: (event: PointerEvent<HTMLDivElement>, track: Track) => void;
     isDragged?: boolean;
 }
 
-export const ChannelStrip = ({
+/**
+ * Memoised, and its controls only read the DAW's actions, so a change to
+ * another track, or to an effect, doesn't re-render every strip.
+ */
+export const ChannelStrip = memo(function ChannelStrip({
     track,
+    isSelected = false,
+    hasInstrumentRow = false,
     isInEffectsPanel = false,
     onDragStart,
     isDragged = false,
-}: ChannelStripProps) => {
-    const { tracks, selectedTrackIds, selectTrack } = useDaw();
-    const isSelected = !isInEffectsPanel && selectedTrackIds.includes(track.id);
-    const hasInstrumentRow = tracks.some(({ kind }) => kind === "instrument");
+}: ChannelStripProps) {
+    const { selectTrack } = useDawActions();
 
     return (
         <div
@@ -50,7 +60,7 @@ export const ChannelStrip = ({
                     track.id,
                     isInEffectsPanel ? "keep" : getTrackSelectMode(event)
                 );
-                onDragStart?.(event);
+                onDragStart?.(event, track);
             }}
         >
             {isSelected && (
@@ -101,4 +111,4 @@ export const ChannelStrip = ({
             </div>
         </div>
     );
-};
+});

@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { getEffectDefinition } from "@/lib/daw/effects/registry";
 import type { EffectInstance, Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ interface SlotPowerButtonProps {
 }
 
 const SlotPowerButton = ({ track, effect, name }: SlotPowerButtonProps) => {
-    const { toggleEffectBypass } = useDaw();
+    const { toggleEffectBypass } = useDawActions();
 
     const onPowerButtonClick = () => {
         toggleEffectBypass(track.id, effect.id);
@@ -74,7 +74,7 @@ export const EffectSlot = ({
     onDragMove,
     onDragEnd,
 }: EffectSlotProps) => {
-    const { replaceEffect, removeEffect } = useDaw();
+    const { replaceEffect, removeEffect } = useDawActions();
     const definition = getEffectDefinition(effect.type);
 
     return (

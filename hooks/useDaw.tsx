@@ -105,6 +105,7 @@ import {
     useCallback,
     useContext,
     useEffect,
+    useInsertionEffect,
     useMemo,
     useRef,
     useState,
@@ -440,6 +441,61 @@ const selectOnly = (
 });
 
 const DawContext = createContext<DawContextType | undefined>(undefined);
+
+type DawAction = (...args: never[]) => unknown;
+
+/** Every function `useDaw` offers, and none of its state. */
+export type DawActions = {
+    [
+        K in keyof DawContextType as DawContextType[K] extends DawAction
+            ? K
+            : never
+    ]: DawContextType[K];
+};
+
+const DawActionsContext = createContext<DawActions | undefined>(undefined);
+
+/**
+ * The same object for the app's whole life, whose functions always run the
+ * latest version of each action. Components that only call actions read it
+ * through `useDawActions` instead of `useDaw`, so a change anywhere in the
+ * song, such as turning a knob, doesn't re-render every track's controls.
+ */
+const createDawActions = () => {
+    let latest: DawContextType | null = null;
+    const cache = new Map<PropertyKey, DawAction>();
+    const proxy = new Proxy({} as DawActions, {
+        get: (_, key) => {
+            let action = cache.get(key);
+
+            if (!action) {
+                action = (...args) => {
+                    // Actions run from handlers and effects, never during
+                    // the first render, before this is set.
+                    if (!latest) {
+                        throw new Error(
+                            `${String(key)} ran before the DAW was ready`
+                        );
+                    }
+
+                    return (latest[key as keyof DawActions] as DawAction)(
+                        ...args
+                    );
+                };
+                cache.set(key, action);
+            }
+
+            return action;
+        },
+    });
+
+    return {
+        proxy,
+        update: (context: DawContextType) => {
+            latest = context;
+        },
+    };
+};
 
 interface PendingAction {
     /** Finishes the sentence "…if you … without saving". */
@@ -2962,8 +3018,19 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         setTrackInstrument,
     ]);
 
+    const [actions] = useState(createDawActions);
+
+    // Before any layout or passive effect, so none calls a stale action.
+    useInsertionEffect(() => {
+        actions.update(context);
+    }, [actions, context]);
+
     return (
-        <DawContext.Provider value={context}>{children}</DawContext.Provider>
+        <DawActionsContext.Provider value={actions.proxy}>
+            <DawContext.Provider value={context}>
+                {children}
+            </DawContext.Provider>
+        </DawActionsContext.Provider>
     );
 };
 
@@ -2976,6 +3043,20 @@ export const useDaw = () => {
     }
 
     return context;
+};
+
+/**
+ * The DAW's actions, without its state. Unlike `useDaw`, this never changes,
+ * so a component using only this re-renders only when its own props change.
+ */
+export const useDawActions = () => {
+    const actions = useContext(DawActionsContext);
+
+    if (!actions) {
+        throw new Error("useDawActions must be used within a DawProvider");
+    }
+
+    return actions;
 };
 
 /**

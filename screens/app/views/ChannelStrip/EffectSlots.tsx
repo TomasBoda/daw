@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { DRAG_THRESHOLD } from "@/lib/constants";
 import type { Track } from "@/lib/daw/tracks";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ interface EffectSlotsProps {
 
 /** The strip's Audio FX list: click a slot to open it, drag to reorder. */
 export const EffectSlots = ({ track, isBelowInstrument }: EffectSlotsProps) => {
-    const { addEffect, moveEffect, openEffectWindow } = useDaw();
+    const { addEffect, moveEffect, openEffectWindow } = useDawActions();
     const [drag, setDrag] = useState<SlotDrag | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
 

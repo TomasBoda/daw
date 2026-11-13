@@ -310,7 +310,7 @@ export const GraphicEqEffect = defineEffect({
     createProcessor: (values): GraphicEqProcessor => {
         const filters = BAND_NUMBERS.map(
             (band) =>
-                new Tone.Filter({
+                new Tone.BiquadFilter({
                     type: "peaking",
                     ...getBandValues(values, band),
                 })

@@ -52,7 +52,7 @@ export const OverdriveEffect = defineEffect({
 
         const compensation = new Tone.Gain(getLevelCompensation(values.drive));
 
-        const tone = new Tone.Filter({
+        const tone = new Tone.BiquadFilter({
             type: "lowpass",
             frequency: values.tone,
         });

@@ -1,4 +1,4 @@
-import { useDaw } from "@/hooks/useDaw";
+import { useDawActions } from "@/hooks/useDaw";
 import { FINE_DRAG_FACTOR } from "@/lib/constants";
 import { formatPan } from "@/lib/daw/format";
 import { clampPan } from "@/lib/daw/mixer";
@@ -41,7 +41,7 @@ interface PanKnobProps extends TrackControlProps {
  * panned to. The master can't pan, so it keeps the space to stay aligned.
  */
 export const PanKnob = ({ track, className }: PanKnobProps) => {
-    const { setTrackPan } = useDaw();
+    const { setTrackPan } = useDawActions();
     const drag = useRef({ y: 0, pan: 0 });
 
     if (track.isMaster) {

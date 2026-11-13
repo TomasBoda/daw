@@ -100,7 +100,8 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
                     key={track.id}
                     track={track}
                     index={index}
-                    drag={drag}
+                    isSelected={daw.selectedTrackIds.includes(track.id)}
+                    isDragged={drag?.trackId === track.id}
                     startDrag={startDrag}
                     ref={index === 0 ? firstRowRef : undefined}
                 />
