@@ -5,6 +5,7 @@ import {
     TRACK_HEIGHT,
 } from "@/lib/constants";
 import { clampPixelsPerSecond } from "@/lib/daw/timeline";
+import { getWaveformScale } from "@/lib/daw/waveform";
 import { cn } from "@/lib/utils";
 import {
     RefObject,
@@ -24,6 +25,7 @@ import { ScaleContext } from "./ScaleContext";
 import { TimelineRuler } from "./TimelineRuler";
 import { useOptionKey } from "./useOptionKey";
 import { useRegionMarquee } from "./useRegionMarquee";
+import { WaveformScaleContext } from "./WaveformScaleContext";
 
 /** How much one trackpad pinch step zooms. */
 const ZOOM_SENSITIVITY = 0.01;
@@ -42,8 +44,13 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         loop,
         selectedTrackIds,
         addMidiRegion,
+        getRegionPeak,
         songKey,
     } = useDaw();
+    const waveformScale = useMemo(
+        () => getWaveformScale(tracks, getRegionPeak),
+        [tracks, getRegionPeak]
+    );
     const [pixelsPerSecond, setPixelsPerSecond] = useState(
         DEFAULT_PIXELS_PER_SECOND
     );
@@ -228,24 +235,26 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                                 }}
                             />
                         )}
-                        {tracks.map((track) => (
-                            <div
-                                key={track.id}
-                                className={cn(
-                                    "relative h-20 border-b border-white/5",
-                                    selectedTrackIds.includes(track.id) &&
-                                        "bg-white/3"
-                                )}
-                            >
-                                {track.regions.map((region) => (
-                                    <RegionClip
-                                        key={region.id}
-                                        track={track}
-                                        region={region}
-                                    />
-                                ))}
-                            </div>
-                        ))}
+                        <WaveformScaleContext.Provider value={waveformScale}>
+                            {tracks.map((track) => (
+                                <div
+                                    key={track.id}
+                                    className={cn(
+                                        "relative h-20 border-b border-white/5",
+                                        selectedTrackIds.includes(track.id) &&
+                                            "bg-white/3"
+                                    )}
+                                >
+                                    {track.regions.map((region) => (
+                                        <RegionClip
+                                            key={region.id}
+                                            track={track}
+                                            region={region}
+                                        />
+                                    ))}
+                                </div>
+                            ))}
+                        </WaveformScaleContext.Provider>
 
                         {marquee && (
                             <div

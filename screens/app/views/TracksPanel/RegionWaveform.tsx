@@ -1,23 +1,17 @@
 import { useDaw } from "@/hooks/useDaw";
-import { WAVEFORM_COLUMNS_PER_SECOND } from "@/lib/constants";
-import { volumeToGain } from "@/lib/daw/mixer";
 import type { AudioRegion } from "@/lib/daw/tracks";
+import { getWaveformColumns } from "@/lib/daw/waveform";
+import { useWaveformScale } from "./WaveformScaleContext";
 
 interface RegionWaveformProps {
     region: AudioRegion;
-    /** Fader position in dB. */
-    volume: number;
 }
 
-export const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
+export const RegionWaveform = ({ region }: RegionWaveformProps) => {
     const { getWaveform } = useDaw();
     const waveform = getWaveform(region.audioId);
-    // The outline is traced from the original audio, so a stretched region
-    // shows the stretch by spreading it over its own length.
-    const visibleStart =
-        (region.offset / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
-    const visibleWidth =
-        (region.duration / region.stretch) * WAVEFORM_COLUMNS_PER_SECOND;
+    const waveformScale = useWaveformScale();
+    const { start, width } = getWaveformColumns(region);
 
     if (!waveform) {
         return null;
@@ -28,9 +22,10 @@ export const RegionWaveform = ({ region, volume }: RegionWaveformProps) => {
             <svg
                 aria-hidden
                 className="size-full fill-(--region) opacity-90"
-                viewBox={`${visibleStart} 0 ${visibleWidth} 2`}
+                viewBox={`${start} 0 ${width} 2`}
                 preserveAspectRatio="none"
-                style={{ transform: `scaleY(${volumeToGain(volume)})` }}
+                // By the song's scale, so the loudest region fills its lane.
+                style={{ transform: `scaleY(${waveformScale})` }}
             >
                 <path d={waveform} />
             </svg>

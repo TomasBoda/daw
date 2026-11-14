@@ -29,6 +29,7 @@ import {
     type StreamVoice,
 } from "./streaming/regionStreamer";
 import type { Loop } from "./timeline";
+import { getWaveformColumns, readWaveformPeaks } from "./waveform";
 import {
     createId,
     getSoloedOutIds,
@@ -168,6 +169,10 @@ export class DawEngine {
     /** Content hashes, worked out only when an import of the same size comes. */
     private audioHashes = new Map<string, Promise<string>>();
     private waveforms = new Map<string, string>();
+    /** How loud each column of a waveform is, read from it when first asked. */
+    private waveformPeaks = new Map<string, Float32Array>();
+    /** Each region's loudest point. A changed region is a new object. */
+    private regionPeaks = new WeakMap<AudioRegion, number>();
     private channels = new Map<string, TrackChannel>();
     private regionVoices = new Map<string, RegionVoice>();
     private streamer = new RegionStreamer(
@@ -302,6 +307,7 @@ export class DawEngine {
             this.audioFiles.delete(audioId);
             this.audioHashes.delete(audioId);
             this.waveforms.delete(audioId);
+            this.waveformPeaks.delete(audioId);
 
             for (const key of this.stretchedSources.keys()) {
                 if (key.startsWith(`${audioId}@`)) {
@@ -443,6 +449,7 @@ export class DawEngine {
         this.importsByHash.clear();
         this.audioHashes.clear();
         this.waveforms.clear();
+        this.waveformPeaks.clear();
         clearBlockCache();
         this.returnPosition = 0;
         this.moveTransport(0);
@@ -700,6 +707,47 @@ export class DawEngine {
     getTransportState = () => this.transportState;
 
     getWaveform = (audioId: string) => this.waveforms.get(audioId);
+
+    /**
+     * The loudest point of the part of its audio a region shows, from 0 to 1
+     * at full scale, or 0 while its waveform isn't there yet.
+     */
+    getRegionPeak = (region: AudioRegion) => {
+        const known = this.regionPeaks.get(region);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const waveform = this.waveforms.get(region.audioId);
+
+        if (!waveform) {
+            return 0;
+        }
+
+        let peaks = this.waveformPeaks.get(region.audioId);
+
+        if (!peaks) {
+            peaks = readWaveformPeaks(waveform);
+            this.waveformPeaks.set(region.audioId, peaks);
+        }
+
+        const { start, width } = getWaveformColumns(region);
+        const end = Math.min(Math.ceil(start + width), peaks.length);
+        let peak = 0;
+
+        for (
+            let column = Math.max(Math.floor(start), 0);
+            column < end;
+            column++
+        ) {
+            peak = Math.max(peak, peaks[column]);
+        }
+
+        this.regionPeaks.set(region, peak);
+
+        return peak;
+    };
 
     /** Plays a library sound on its own, replacing any other preview. */
     previewSound = (soundId: string, loadFile: () => Promise<File>) =>

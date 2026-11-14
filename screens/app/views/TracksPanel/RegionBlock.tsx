@@ -9,7 +9,7 @@ import { usePixelsPerSecond } from "./ScaleContext";
 
 interface RegionBlockProps extends ComponentProps<"div"> {
     region: Region;
-    /** The track whose colour and volume the block is drawn with. */
+    /** The track whose colour the block is drawn in. */
     track: Track;
     startTime: number;
     laneOffset: number;
@@ -61,7 +61,7 @@ export const RegionBlock = ({
                 )}
             </div>
             {region.kind === "audio" ? (
-                <RegionWaveform region={region} volume={track.volume} />
+                <RegionWaveform region={region} />
             ) : (
                 <RegionNotes region={region} />
             )}

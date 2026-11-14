@@ -442,6 +442,8 @@ type DawContextType = {
     subscribePlayhead: (listener: () => void) => () => void;
     getPlayhead: () => number;
     getWaveform: (audioId: string) => string | undefined;
+    /** The loudest point of the audio a region shows, from 0 to 1. */
+    getRegionPeak: (region: AudioRegion) => number;
     getEffectProcessor: (effectId: string) => EffectProcessor | undefined;
     getTrackLevel: (trackId: string) => number;
     subscribeLibraryPreview: (listener: () => void) => () => void;
@@ -3186,6 +3188,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             subscribePlayhead: engine.subscribePosition,
             getPlayhead: engine.getPosition,
             getWaveform: engine.getWaveform,
+            getRegionPeak: engine.getRegionPeak,
             getEffectProcessor: engine.getEffectProcessor,
             getTrackLevel: engine.getTrackLevel,
             subscribeLibraryPreview: engine.subscribePreview,
