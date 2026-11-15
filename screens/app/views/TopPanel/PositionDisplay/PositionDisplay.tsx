@@ -1,8 +1,8 @@
 import { usePlayhead, useDaw } from "@/hooks/useDaw";
-import { BEATS_PER_BAR } from "@/lib/constants";
 import { formatBarsBeats, formatClock } from "@/lib/daw/format";
 import { BpmField } from "./BpmField";
 import { DisplayCell } from "./DisplayCell";
+import { SignatureField } from "./SignatureField";
 
 // Only the bar and time cells read the playhead, so only they re-render on
 // every frame during playback.
@@ -12,7 +12,7 @@ const BarsCell = () => {
 
     return (
         <DisplayCell label="Bar" className="w-21">
-            {formatBarsBeats(position, daw.bpm)}
+            {formatBarsBeats(position, daw.bpm, daw.signature)}
         </DisplayCell>
     );
 };
@@ -35,11 +35,11 @@ const TempoCell = () => (
 
 const SignatureCell = () => (
     <DisplayCell label="Signature">
-        <span className="text-muted-foreground">{BEATS_PER_BAR}/4</span>
+        <SignatureField />
     </DisplayCell>
 );
 
-/** The song position and tempo, styled like a hardware display. */
+/** The song position, tempo and signature, styled like a hardware display. */
 export const PositionDisplay = () => (
     <div className="flex h-10 items-stretch rounded-lg well py-1">
         <BarsCell />

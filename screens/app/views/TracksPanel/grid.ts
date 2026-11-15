@@ -1,14 +1,24 @@
-import { getSecondsPerBar, getSecondsPerBeat } from "@/lib/daw/timeline";
+import {
+    getSecondsPerBar,
+    getSecondsPerBarBeat,
+    type TimeSignature,
+} from "@/lib/daw/timeline";
 
 /** Ruler numbers and grid lines thin out below these spacings. */
 export const MIN_LABEL_SPACING = 32;
 const MIN_BAR_LINE_SPACING = 12;
 const MIN_BEAT_LINE_SPACING = 6;
 
-export const getBarPixels = (bpm: number, pixelsPerSecond: number) =>
-    getSecondsPerBar(bpm) * pixelsPerSecond;
-export const getBeatPixels = (bpm: number, pixelsPerSecond: number) =>
-    getSecondsPerBeat(bpm) * pixelsPerSecond;
+export const getBarPixels = (
+    bpm: number,
+    signature: TimeSignature,
+    pixelsPerSecond: number
+) => getSecondsPerBar(bpm, signature) * pixelsPerSecond;
+export const getBeatPixels = (
+    bpm: number,
+    signature: TimeSignature,
+    pixelsPerSecond: number
+) => getSecondsPerBarBeat(bpm, signature) * pixelsPerSecond;
 
 /** Every how many bars to mark, so marks never get closer than `spacing`. */
 export const getBarStep = (barPixels: number, spacing: number) => {
@@ -22,9 +32,13 @@ export const getBarStep = (barPixels: number, spacing: number) => {
 };
 
 /** Bar lines, with fainter beat lines between them while there's room. */
-export const getGridStyle = (bpm: number, pixelsPerSecond: number) => {
-    const barPixels = getBarPixels(bpm, pixelsPerSecond);
-    const beatPixels = getBeatPixels(bpm, pixelsPerSecond);
+export const getGridStyle = (
+    bpm: number,
+    signature: TimeSignature,
+    pixelsPerSecond: number
+) => {
+    const barPixels = getBarPixels(bpm, signature, pixelsPerSecond);
+    const beatPixels = getBeatPixels(bpm, signature, pixelsPerSecond);
     const barLines = `${barPixels * getBarStep(barPixels, MIN_BAR_LINE_SPACING)}px 100%`;
 
     if (beatPixels < MIN_BEAT_LINE_SPACING) {
@@ -43,9 +57,13 @@ export const getGridStyle = (bpm: number, pixelsPerSecond: number) => {
 };
 
 /** Short ticks along the bottom of the ruler, on beats while there's room. */
-export const getRulerTicksStyle = (bpm: number, pixelsPerSecond: number) => {
-    const beatPixels = getBeatPixels(bpm, pixelsPerSecond);
-    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+export const getRulerTicksStyle = (
+    bpm: number,
+    signature: TimeSignature,
+    pixelsPerSecond: number
+) => {
+    const beatPixels = getBeatPixels(bpm, signature, pixelsPerSecond);
+    const barPixels = getBarPixels(bpm, signature, pixelsPerSecond);
     const tickSpacing =
         beatPixels >= MIN_BEAT_LINE_SPACING
             ? beatPixels

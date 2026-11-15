@@ -43,7 +43,7 @@ export const PianoRollGrid = ({
     className,
     ...props
 }: PianoRollGridProps) => {
-    const { bpm, selectedRegionIds } = useDaw();
+    const { bpm, signature, selectedRegionIds } = useDaw();
     const divisionPixels = gridSeconds * pixelsPerSecond;
 
     return (
@@ -93,7 +93,7 @@ export const PianoRollGrid = ({
             <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0"
-                style={getGridStyle(bpm, pixelsPerSecond)}
+                style={getGridStyle(bpm, signature, pixelsPerSecond)}
             />
 
             {divisionPixels >= MIN_DIVISION_SPACING && (

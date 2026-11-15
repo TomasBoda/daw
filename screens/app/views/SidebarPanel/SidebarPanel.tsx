@@ -116,7 +116,11 @@ export const SidebarPanel = ({ scrollRef }: SidebarPanelProps) => {
     }, [daw.tracks, daw.selectedTrackId, scrollRef]);
 
     return (
-        <div className="sticky left-0 z-30 flex w-68 shrink-0 flex-col border-r bg-surface">
+        <div
+            className="sticky left-0 z-30 flex w-68 shrink-0 flex-col border-r bg-surface"
+            // Select All then takes the tracks.
+            data-focus-area="tracks"
+        >
             {/* Above the rows' fader caps (z-10), which scroll under it. */}
             <div className="sticky top-0 z-20 flex h-11.5 shrink-0 items-center justify-between border-b bg-surface pr-2 pl-4">
                 <span className="flex items-baseline gap-2">

@@ -12,9 +12,17 @@ import { useSnap } from "./useSnap";
 
 /** Bar numbers. Pressing or dragging on it moves the playhead. */
 export const TimelineRuler = () => {
-    const { timelineBars, bpm, seek, resume, pause, transportState } = useDaw();
+    const {
+        timelineBars,
+        bpm,
+        signature,
+        seek,
+        resume,
+        pause,
+        transportState,
+    } = useDaw();
     const pixelsPerSecond = usePixelsPerSecond();
-    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+    const barPixels = getBarPixels(bpm, signature, pixelsPerSecond);
     // Numbers every bar, or every 2, 4… bars when bars get narrow.
     const labelStep = getBarStep(barPixels, MIN_LABEL_SPACING);
     const snap = useSnap();
@@ -55,7 +63,7 @@ export const TimelineRuler = () => {
     return (
         <div
             className="sticky top-3.5 z-20 h-8 shrink-0 cursor-pointer touch-none border-b bg-surface select-none"
-            style={getRulerTicksStyle(bpm, pixelsPerSecond)}
+            style={getRulerTicksStyle(bpm, signature, pixelsPerSecond)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
@@ -70,7 +78,10 @@ export const TimelineRuler = () => {
                     className="absolute inset-y-0 flex items-start border-l border-white/14 pt-1.5 pl-1.5 font-mono text-[10px] leading-none text-muted-foreground"
                     style={{ left: bar * barPixels }}
                 >
-                    {bar + 1}
+                    {/* A number with no room before the timeline's end would
+                        stick out past it, so only its line is drawn. */}
+                    {(timelineBars - bar) * barPixels >= MIN_LABEL_SPACING &&
+                        bar + 1}
                 </span>
             ))}
 

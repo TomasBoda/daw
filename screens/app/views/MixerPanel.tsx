@@ -28,6 +28,8 @@ export const MixerPanel = () => {
         <div
             ref={scrollerRef}
             className="relative flex min-h-72 w-full overflow-x-auto border-t bg-surface"
+            // Select All then takes the tracks.
+            data-focus-area="tracks"
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {tracks.map((track, index) =>

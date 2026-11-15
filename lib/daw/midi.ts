@@ -1,4 +1,8 @@
-import { getSecondsPerBar, getSecondsPerBeat } from "./timeline";
+import {
+    getSecondsPerBar,
+    getSecondsPerBeat,
+    type TimeSignature,
+} from "./timeline";
 import {
     createId,
     type MidiNote,
@@ -100,7 +104,8 @@ export const getNextRegionStart = (region: Region, regions: Region[]) => {
 export const fitRegionToNotes = (
     region: MidiRegion,
     others: Region[],
-    bpm: number
+    bpm: number,
+    signature: TimeSignature
 ): MidiRegion => {
     const secondsPerBeat = getSecondsPerBeat(bpm);
     const end = region.startTime + region.duration;
@@ -127,7 +132,7 @@ export const fitRegionToNotes = (
         return region;
     }
 
-    const secondsPerBar = getSecondsPerBar(bpm);
+    const secondsPerBar = getSecondsPerBar(bpm, signature);
     const newEnd = Math.min(
         Math.ceil(notesEnd / secondsPerBar - EPSILON) * secondsPerBar,
         nextStart
@@ -145,9 +150,10 @@ export const findFreeBar = (
     regions: Region[],
     seconds: number,
     bpm: number,
+    signature: TimeSignature,
     minDuration: number
 ) => {
-    const secondsPerBar = getSecondsPerBar(bpm);
+    const secondsPerBar = getSecondsPerBar(bpm, signature);
     const barStart = Math.floor(seconds / secondsPerBar) * secondsPerBar;
     const start = Math.max(
         barStart,
@@ -180,7 +186,8 @@ export const findFreeBar = (
 export const findNoteRegion = (
     regions: Region[],
     seconds: number,
-    bpm: number
+    bpm: number,
+    signature: TimeSignature
 ): MidiRegion | undefined => {
     const midiRegions = regions.filter(
         (region): region is MidiRegion => region.kind === "midi"
@@ -205,7 +212,7 @@ export const findNoteRegion = (
 
     return before?.kind === "midi" &&
         seconds - (before.startTime + before.duration) <
-            getSecondsPerBar(bpm) - EPSILON
+            getSecondsPerBar(bpm, signature) - EPSILON
         ? before
         : undefined;
 };

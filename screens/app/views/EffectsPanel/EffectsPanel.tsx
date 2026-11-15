@@ -12,12 +12,13 @@ import { InstrumentDevice } from "./InstrumentDevice";
 const DEVICE_GAP = 8;
 
 /**
- * The selected track's instrument, if it has one, then every effect side by
- * side, in chain order.
+ * The selected track's channel strip, as the mixer shows it, then its
+ * instrument, if it has one, and every effect side by side, in chain order.
  */
 export const EffectsPanel = () => {
     const { tracks, selectedTrackId, addEffect, moveEffect } = useDaw();
     const track = tracks.find(({ id }) => id === selectedTrackId);
+    const outputName = tracks.find(({ id }) => id === track?.outputId)?.name;
     const listRef = useRef<HTMLDivElement>(null);
     const deviceElements = useRef(new Map<string, HTMLDivElement>());
 
@@ -67,7 +68,17 @@ export const EffectsPanel = () => {
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {track ? (
-                <ChannelStrip track={track} isInEffectsPanel />
+                <ChannelStrip
+                    track={track}
+                    isSelected
+                    // As in the mixer, where every strip keeps the row
+                    // while any track plays an instrument.
+                    hasInstrumentRow={tracks.some(
+                        ({ kind }) => kind === "instrument"
+                    )}
+                    outputName={outputName}
+                    isInEffectsPanel
+                />
             ) : (
                 // Keeps the strip's place, so the panel doesn't jump on select.
                 <div className="w-24 shrink-0 border-r" />

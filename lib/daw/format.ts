@@ -1,12 +1,18 @@
-import { BEATS_PER_BAR, MIN_VOLUME_DB } from "../constants";
-import { getSecondsPerBeat } from "./timeline";
+import { MIN_VOLUME_DB } from "../constants";
+import { getSecondsPerBarBeat, type TimeSignature } from "./timeline";
 
 // Song position
 
-export const formatBarsBeats = (seconds: number, bpm: number) => {
-    const totalBeats = Math.floor(seconds / getSecondsPerBeat(bpm) + 1e-6);
-    const bar = Math.floor(totalBeats / BEATS_PER_BAR) + 1;
-    const beat = (totalBeats % BEATS_PER_BAR) + 1;
+export const formatBarsBeats = (
+    seconds: number,
+    bpm: number,
+    signature: TimeSignature
+) => {
+    const totalBeats = Math.floor(
+        seconds / getSecondsPerBarBeat(bpm, signature) + 1e-6
+    );
+    const bar = Math.floor(totalBeats / signature.beats) + 1;
+    const beat = (totalBeats % signature.beats) + 1;
 
     return `${bar}.${beat}`;
 };

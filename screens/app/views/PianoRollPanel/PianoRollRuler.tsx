@@ -28,15 +28,15 @@ export const PianoRollRuler = ({
     pixelsPerSecond,
     snap,
 }: PianoRollRulerProps) => {
-    const { timelineBars, bpm, seek, selectedRegionIds } = useDaw();
-    const barPixels = getBarPixels(bpm, pixelsPerSecond);
+    const { timelineBars, bpm, signature, seek, selectedRegionIds } = useDaw();
+    const barPixels = getBarPixels(bpm, signature, pixelsPerSecond);
     const labelStep = getBarStep(barPixels, MIN_LABEL_SPACING);
-    const secondsPerBar = getSecondsPerBar(bpm);
+    const secondsPerBar = getSecondsPerBar(bpm, signature);
 
     return (
         <div
             className="sticky top-0 z-20 h-6 shrink-0 cursor-pointer border-b bg-surface select-none"
-            style={getRulerTicksStyle(bpm, pixelsPerSecond)}
+            style={getRulerTicksStyle(bpm, signature, pixelsPerSecond)}
             onPointerDown={(event) => {
                 if (event.button !== 0) {
                     return;
@@ -56,7 +56,10 @@ export const PianoRollRuler = ({
                     className="absolute inset-y-0 flex items-start border-l border-white/14 pt-1 pl-1.5 font-mono text-[10px] leading-none text-muted-foreground"
                     style={{ left: bar * secondsPerBar * pixelsPerSecond }}
                 >
-                    {bar + 1}
+                    {/* A number with no room before the timeline's end would
+                        stick out past it, so only its line is drawn. */}
+                    {(timelineBars - bar) * barPixels >= MIN_LABEL_SPACING &&
+                        bar + 1}
                 </span>
             ))}
 

@@ -79,9 +79,12 @@ import {
 import { clampPan } from "@/lib/daw/mixer";
 import {
     clampBpm,
+    clampSignature,
+    DEFAULT_SIGNATURE,
     getSecondsPerBar,
     getTimelineBars,
     type Loop,
+    type TimeSignature,
 } from "@/lib/daw/timeline";
 import {
     INITIAL_TRACKS,
@@ -131,6 +134,10 @@ type DawContextType = {
     bpm: number;
     /** Out-of-range values are moved to the nearest tempo allowed. */
     setBpm: (bpm: number) => void;
+    /** How bars are counted. It only moves the grid, like the tempo. */
+    signature: TimeSignature;
+    /** Moves to the nearest signature the app counts in. */
+    setSignature: (signature: TimeSignature) => void;
     isMetronomeOn: boolean;
     toggleMetronome: () => void;
     isMixerOpen: boolean;
@@ -341,6 +348,12 @@ type DawContextType = {
     canCopy: boolean;
     pasteAtPlayhead: () => boolean;
     deleteSelection: () => boolean;
+    /**
+     * Selects everything in the part of the app last clicked: every track
+     * after the sidebar or the mixer, every region after the timeline, and
+     * every note of the track shown after the piano roll.
+     */
+    selectAll: () => boolean;
     splitSelectedRegion: () => void;
     /** Whether anything has been copied to paste. */
     hasClipboard: boolean;
@@ -463,10 +476,20 @@ type Clipboard =
 
 /**
  * How a press on a track changes the selection. "only" selects just that
- * track, "toggle" adds it or takes it out, as Cmd+click does, and "keep" leaves
+ * track, "toggle" adds it or takes it out, as Cmd+click does, "range" selects
+ * every track from the main one to it, as Shift+click does, and "keep" leaves
  * a selection that already holds it, so a control can change every track in it.
  */
-export type TrackSelectMode = "only" | "toggle" | "keep";
+export type TrackSelectMode = "only" | "toggle" | "range" | "keep";
+
+/**
+ * The part of the app last clicked, which Select All acts on, as the area
+ * with key focus does in Logic. Elements name theirs in `data-focus-area`.
+ */
+type FocusArea = "tracks" | "timeline" | "pianoRoll";
+
+const isFocusArea = (value: unknown): value is FocusArea =>
+    value === "tracks" || value === "timeline" || value === "pianoRoll";
 
 interface Selection {
     /** The main selected track, which is always among `trackIds`. */
@@ -673,6 +696,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     const [openEffectIds, setOpenEffectIds] = useState<string[]>([]);
     const [loop, setLoop] = useState<Loop | null>(null);
     const [bpm, setBpm] = useState(DEFAULT_BPM);
+    const [signature, setSignature] = useState(DEFAULT_SIGNATURE);
     const [isMetronomeOn, setIsMetronomeOn] = useState(false);
     // Only one panel fits below the tracks, so opening one closes the other.
     const [bottomPanel, setBottomPanel] = useState<BottomPanel | null>(null);
@@ -724,8 +748,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     );
     const trackPendingRemoval =
         tracks.find(({ id }) => id === pendingRemovalId) ?? null;
-    const timelineBars = getTimelineBars(tracks, bpm, loop);
-    const timelineSeconds = timelineBars * getSecondsPerBar(bpm);
+    const timelineBars = getTimelineBars(tracks, bpm, signature, loop);
+    const timelineSeconds = timelineBars * getSecondsPerBar(bpm, signature);
 
     /**
      * The song as it is now, for a save that has finished writing to check
@@ -759,7 +783,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         savedSong !== null &&
         (savedSong.tracks !== tracks ||
             savedSong.loop !== loop ||
-            savedSong.bpm !== bpm);
+            savedSong.bpm !== bpm ||
+            savedSong.signature !== signature);
 
     /** Opens a panel, or hides it when it's already the one showing. */
     const toggleBottomPanel = useCallback(
@@ -1328,13 +1353,19 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             }
 
             const position = engine.getPosition();
-            const existing = findNoteRegion(track.regions, position, bpm);
+            const existing = findNoteRegion(
+                track.regions,
+                position,
+                bpm,
+                signature
+            );
             const span = existing
                 ? null
                 : findFreeBar(
                       track.regions,
                       position,
                       bpm,
+                      signature,
                       MIN_REGION_DURATION
                   );
             const region =
@@ -1364,7 +1395,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             const updated = fitRegionToNotes(
                 { ...region, notes: [...region.notes, ...pasted] },
                 track.regions.filter(({ id }) => id !== region.id),
-                bpm
+                bpm,
+                signature
             );
 
             updateTrack(track.id, ({ regions }) => ({
@@ -1379,7 +1411,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             );
             setNotice(null);
         },
-        [engine, bpm, updateTrack]
+        [engine, bpm, signature, updateTrack]
     );
 
     /**
@@ -1624,7 +1656,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
             isProjectTaskRunning.current = true;
 
-            const song = { tracks, loop, bpm };
+            const song = { tracks, loop, bpm, signature };
             let savingTimer: ReturnType<typeof setTimeout> | undefined;
             // Only once a place is chosen, so it never covers the picker, and
             // only if the save takes a moment, so a quick one doesn't flash.
@@ -1726,6 +1758,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             tracks,
             loop,
             bpm,
+            signature,
             status,
             projectName,
             projectFolder,
@@ -1744,7 +1777,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
         isProjectTaskRunning.current = true;
 
-        const song = { tracks, loop, bpm };
+        const song = { tracks, loop, bpm, signature };
         let savingTimer: ReturnType<typeof setTimeout> | undefined;
 
         try {
@@ -1767,7 +1800,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setIsSaving(false);
             isProjectTaskRunning.current = false;
         }
-    }, [engine, tracks, loop, bpm, status, projectName]);
+    }, [engine, tracks, loop, bpm, signature, status, projectName]);
 
     const bounceSong = useCallback(
         async (settings: BounceSettings) => {
@@ -1834,6 +1867,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             setTracks(song.tracks);
             setLoop(song.loop);
             setBpm(song.bpm);
+            setSignature(song.signature);
             setSavedSong(song);
             setProjectName(name);
             setProjectFolder(folder);
@@ -1904,6 +1938,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         tracks: project.tracks,
                         loop: project.loop,
                         bpm: project.bpm,
+                        signature: project.signature,
                     },
                     getSourceName(source),
                     project.folder
@@ -2044,7 +2079,12 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         async (signal?: AbortSignal) => {
             await engine.replaceAudio(new Map(), { signal });
             replaceSong(
-                { tracks: INITIAL_TRACKS, loop: null, bpm: DEFAULT_BPM },
+                {
+                    tracks: INITIAL_TRACKS,
+                    loop: null,
+                    bpm: DEFAULT_BPM,
+                    signature: DEFAULT_SIGNATURE,
+                },
                 DEFAULT_PROJECT_NAME,
                 null
             );
@@ -2078,6 +2118,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     ],
                     loop: null,
                     bpm: DEFAULT_BPM,
+                    signature: DEFAULT_SIGNATURE,
                 },
                 DEFAULT_PROJECT_NAME,
                 null
@@ -2261,6 +2302,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
     }, [engine, bpm]);
 
     useEffect(() => {
+        engine.setSignature(signature);
+    }, [engine, signature]);
+
+    useEffect(() => {
         engine.setMetronomeEnabled(isMetronomeOn);
     }, [engine, isMetronomeOn]);
 
@@ -2277,6 +2322,105 @@ export const DawProvider = ({ children }: DawProviderProps) => {
 
         return () => clearTimeout(timeout);
     }, [notice]);
+
+    /** The part of the app last clicked, which Select All acts on. */
+    const focusArea = useRef<FocusArea>("timeline");
+
+    useEffect(() => {
+        const handlePointerDown = (event: PointerEvent) => {
+            const area =
+                event.target instanceof Element
+                    ? event.target
+                          .closest("[data-focus-area]")
+                          ?.getAttribute("data-focus-area")
+                    : null;
+
+            // Menus, dialogs and the control bar leave it where it was.
+            if (isFocusArea(area)) {
+                focusArea.current = area;
+            }
+        };
+
+        // Capturing, as some gestures stop the press from bubbling.
+        window.addEventListener("pointerdown", handlePointerDown, true);
+
+        return () =>
+            window.removeEventListener("pointerdown", handlePointerDown, true);
+    }, []);
+
+    // Opening the piano roll, or a region in it, gives it the focus, as its
+    // notes are what the user turned to. Closing it hands the focus back.
+    useEffect(() => {
+        if (isPianoRollOpen) {
+            focusArea.current = "pianoRoll";
+        } else if (focusArea.current === "pianoRoll") {
+            focusArea.current = "timeline";
+        }
+    }, [isPianoRollOpen, pianoRollRequest]);
+
+    const selectAll = useCallback(() => {
+        const area = focusArea.current;
+
+        if (area === "pianoRoll") {
+            const track = tracks.find(({ id }) => id === selection.trackId);
+
+            if (track?.kind !== "instrument") {
+                return false;
+            }
+
+            setSelectedNoteKeys(
+                getPlacedNotes(track, bpm).map(({ key }) => key)
+            );
+
+            return true;
+        }
+
+        if (area === "tracks") {
+            // Not the master, which a change to every track, such as
+            // pulling their faders down, isn't meant for.
+            const trackIds = tracks
+                .filter(({ isMaster }) => !isMaster)
+                .map(({ id }) => id);
+
+            if (trackIds.length === 0) {
+                return false;
+            }
+
+            setSelectedNoteKeys([]);
+            setSelection((current) => ({
+                trackId:
+                    current.trackId && trackIds.includes(current.trackId)
+                        ? current.trackId
+                        : trackIds[0],
+                regionId: null,
+                trackIds,
+                regionIds: [],
+            }));
+
+            return true;
+        }
+
+        const regionIds = tracks.flatMap(({ regions }) =>
+            regions.map(({ id }) => id)
+        );
+
+        if (regionIds.length === 0) {
+            return false;
+        }
+
+        // Like a selection rectangle, it leaves the selected tracks alone.
+        setSelectedNoteKeys([]);
+        setSelection((current) => ({
+            ...current,
+            regionId:
+                current.regionId && regionIds.includes(current.regionId)
+                    ? current.regionId
+                    : regionIds[0],
+            regionIds,
+        }));
+
+        return true;
+    }, [tracks, selection.trackId, bpm]);
 
     useEffect(() => {
         const togglePlayback = (event: KeyboardEvent) => {
@@ -2327,6 +2471,10 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     if (copySelection()) {
                         event.preventDefault();
                     }
+                } else if (key === "a") {
+                    // Also stops the browser from selecting the page's text.
+                    event.preventDefault();
+                    selectAll();
                 } else if (key === "x") {
                     // Cmd+X (or Ctrl+X) splits rather than cuts, as nothing
                     // here is cut to a clipboard.
@@ -2427,6 +2575,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         copySelection,
         pasteAtPlayhead,
         deleteSelection,
+        selectAll,
         splitSelectedRegion,
     ]);
 
@@ -2441,6 +2590,18 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             timelineSeconds,
             bpm,
             setBpm: (value) => setBpm(clampBpm(value)),
+            signature,
+            setSignature: (value) => {
+                const next = clampSignature(value);
+
+                // The same signature stays the same object, so setting it
+                // again doesn't count as a change to save.
+                setSignature((current) =>
+                    current.beats === next.beats && current.unit === next.unit
+                        ? current
+                        : next
+                );
+            },
             isMetronomeOn,
             toggleMetronome: () => setIsMetronomeOn((current) => !current),
             isMixerOpen,
@@ -2480,6 +2641,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     track.regions,
                     seconds,
                     bpm,
+                    signature,
                     MIN_REGION_DURATION
                 );
 
@@ -2507,13 +2669,19 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                     return null;
                 }
 
-                const existing = findNoteRegion(track.regions, seconds, bpm);
+                const existing = findNoteRegion(
+                    track.regions,
+                    seconds,
+                    bpm,
+                    signature
+                );
                 const span = existing
                     ? null
                     : findFreeBar(
                           track.regions,
                           seconds,
                           bpm,
+                          signature,
                           MIN_REGION_DURATION
                       );
 
@@ -2541,7 +2709,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                 const updated = fitRegionToNotes(
                     { ...region, notes: [...region.notes, note] },
                     others,
-                    bpm
+                    bpm,
+                    signature
                 );
 
                 updateTrack(trackId, () => ({
@@ -2573,7 +2742,8 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                                                 track.regions.filter(
                                                     ({ id }) => id !== region.id
                                                 ),
-                                                bpm
+                                                bpm,
+                                                signature
                                             )
                                           : region;
                                   }),
@@ -2676,6 +2846,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
             copySelection,
             pasteAtPlayhead,
             deleteSelection,
+            selectAll,
             splitSelectedRegion,
             hasClipboard: clipboard !== null,
             canCopy: selectedNotes.length > 0 || selection.regionId !== null,
@@ -3008,6 +3179,36 @@ export const DawProvider = ({ children }: DawProviderProps) => {
                         };
                     }
 
+                    const anchorIndex = tracks.findIndex(
+                        ({ id }) => id === current.trackId
+                    );
+                    const index = tracks.findIndex(({ id }) => id === trackId);
+
+                    if (
+                        mode === "range" &&
+                        anchorIndex !== -1 &&
+                        index !== -1
+                    ) {
+                        // In place of whatever was selected, as in a file
+                        // list. The track the range starts from stays the
+                        // main one, so another Shift+click pivots on it.
+                        return {
+                            trackId: current.trackId,
+                            regionId: null,
+                            trackIds: tracks
+                                .slice(
+                                    Math.min(anchorIndex, index),
+                                    Math.max(anchorIndex, index) + 1
+                                )
+                                .map(({ id }) => id),
+                            regionIds: [],
+                        };
+                    }
+
+                    if (mode === "range") {
+                        return selectOnly(trackId);
+                    }
+
                     // A click on the only selected track keeps its region.
                     return current.trackId === trackId &&
                         current.trackIds.length === 1
@@ -3207,6 +3408,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         timelineBars,
         timelineSeconds,
         bpm,
+        signature,
         isMetronomeOn,
         isMixerOpen,
         isEffectsPanelOpen,
@@ -3262,6 +3464,7 @@ export const DawProvider = ({ children }: DawProviderProps) => {
         copySelection,
         pasteAtPlayhead,
         deleteSelection,
+        selectAll,
         splitSelectedRegion,
         addTrack,
         setTrackOutput,

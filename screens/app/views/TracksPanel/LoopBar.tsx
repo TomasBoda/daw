@@ -8,7 +8,7 @@ import { useSnap } from "./useSnap";
 
 /** Drag on empty strip creates a loop, drag on the loop moves it, click deletes it. */
 export const LoopBar = () => {
-    const { timelineSeconds, bpm, loop, setLoop } = useDaw();
+    const { timelineSeconds, bpm, signature, loop, setLoop } = useDaw();
     const pixelsPerSecond = usePixelsPerSecond();
     const snap = useSnap();
     const [draft, setDraft] = useState<Loop | null>(null);
@@ -103,7 +103,7 @@ export const LoopBar = () => {
         <div
             title="Drag to create a loop. Drag a loop to move it, click it to remove it"
             className="sticky top-0 z-20 h-3.5 shrink-0 cursor-pointer touch-none border-b bg-surface select-none"
-            style={getGridStyle(bpm, pixelsPerSecond)}
+            style={getGridStyle(bpm, signature, pixelsPerSecond)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}

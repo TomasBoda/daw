@@ -51,6 +51,18 @@ const DeleteButton = () => {
     );
 };
 
+/** Everything in the part of the app last clicked: tracks, regions or notes. */
+const SelectAllButton = () => {
+    const daw = useDaw();
+
+    return (
+        <DropdownMenuItem onClick={daw.selectAll}>
+            Select All
+            <DropdownMenuShortcut>⌘A</DropdownMenuShortcut>
+        </DropdownMenuItem>
+    );
+};
+
 const SplitAtPlayheadButton = () => {
     const daw = useDaw();
 
@@ -76,6 +88,7 @@ export const EditMenu = () => (
             <CopyButton />
             <PasteButton />
             <DeleteButton />
+            <SelectAllButton />
 
             <DropdownMenuSeparator />
 

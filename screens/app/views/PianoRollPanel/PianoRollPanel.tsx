@@ -16,6 +16,8 @@ export const PianoRollPanel = () => {
             // Shrinks like the mixer in a short window, before the track
             // lanes get too small.
             className="flex min-h-72 w-full flex-col border-t bg-surface"
+            // Select All then takes the notes shown here.
+            data-focus-area="pianoRoll"
             style={{ height: BOTTOM_PANEL_HEIGHT }}
         >
             {track?.kind === "instrument" ? (

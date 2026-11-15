@@ -10,7 +10,8 @@ import { isControl, isFromPortal, useReorderDrag } from "./useReorderDrag";
 
 /**
  * How a press on a track header or channel strip changes the selection.
- * Cmd+click (Ctrl+click elsewhere) adds or removes the track. A press on one
+ * Cmd+click (Ctrl+click elsewhere) adds or removes the track, and Shift+click
+ * selects every track from the main one to it. A press on one
  * of its controls or in its menus leaves a selection that holds it alone, so
  * the change can apply to every selected track. Anything else selects only
  * this track.
@@ -21,6 +22,10 @@ export const getTrackSelectMode = (
     // A pick in the track's own menu counts as one of its controls.
     if (isControl(event.target) || isFromPortal(event)) {
         return "keep";
+    }
+
+    if (event.shiftKey) {
+        return "range";
     }
 
     return event.metaKey || event.ctrlKey ? "toggle" : "only";

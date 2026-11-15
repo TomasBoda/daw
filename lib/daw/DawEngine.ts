@@ -28,7 +28,7 @@ import {
     type StreamContext,
     type StreamVoice,
 } from "./streaming/regionStreamer";
-import type { Loop } from "./timeline";
+import type { Loop, TimeSignature } from "./timeline";
 import { getWaveformColumns, readWaveformPeaks } from "./waveform";
 import {
     createId,
@@ -560,6 +560,18 @@ export class DawEngine {
 
             this.metronome.arm(position, now);
             this.rearmNotes(position, now);
+        }
+    }
+
+    /** Only the click counts in bars, so only it is lined up again. */
+    setSignature(signature: TimeSignature) {
+        this.metronome.setSignature(signature);
+
+        if (this.transportState === "playing") {
+            this.metronome.arm(
+                this.wrapPosition(Tone.getTransport().seconds),
+                Tone.now()
+            );
         }
     }
 

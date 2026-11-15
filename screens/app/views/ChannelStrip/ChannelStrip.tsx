@@ -28,8 +28,9 @@ interface ChannelStripProps {
      */
     outputName?: string;
     /**
-     * The effects panel shows the effects itself, and only ever holds the
-     * selected track, so its strip has no slots and no selection highlight.
+     * The effects panel's strip is the mixer's, slots and all, but it only
+     * ever holds the main selected track, so pressing it never changes the
+     * selection.
      */
     isInEffectsPanel?: boolean;
     /** Lets the mixer start a drag to reorder from this strip. */
@@ -59,10 +60,10 @@ export const ChannelStrip = memo(function ChannelStrip({
                 isSelected && "bg-white/5",
                 isDragged && "opacity-45"
             )}
+            // Select All then takes the tracks.
+            data-focus-area="tracks"
             style={{ "--track": track.color } as CSSProperties}
             onPointerDown={(event) => {
-                // The effects panel's strip is always the main selected
-                // track, so pressing it never changes the selection.
                 selectTrack(
                     track.id,
                     isInEffectsPanel ? "keep" : getTrackSelectMode(event)
@@ -70,17 +71,15 @@ export const ChannelStrip = memo(function ChannelStrip({
                 onDragStart?.(event, track);
             }}
         >
-            {!isInEffectsPanel && (
-                <div className="flex w-full flex-col gap-1">
-                    {/* Every strip keeps the row, so their controls line up. */}
-                    {hasInstrumentRow && <InstrumentSlot track={track} />}
-                    <EffectSlots
-                        track={track}
-                        isBelowInstrument={hasInstrumentRow}
-                    />
-                    <OutputSlot track={track} outputName={outputName} />
-                </div>
-            )}
+            <div className="flex w-full flex-col gap-1">
+                {/* Every strip keeps the row, so their controls line up. */}
+                {hasInstrumentRow && <InstrumentSlot track={track} />}
+                <EffectSlots
+                    track={track}
+                    isBelowInstrument={hasInstrumentRow}
+                />
+                <OutputSlot track={track} outputName={outputName} />
+            </div>
 
             <div className="flex h-7 items-center gap-1.5">
                 <PanKnob track={track} className="size-7" />

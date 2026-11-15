@@ -10,7 +10,11 @@
 export const DEFAULT_BPM = 120;
 export const MIN_BPM = 30;
 export const MAX_BPM = 300;
-export const BEATS_PER_BAR = 4;
+
+/** A bar holds from one beat to this many. */
+export const MAX_SIGNATURE_BEATS = 16;
+/** The notes a beat can be: a half, a quarter, an eighth or a sixteenth. */
+export const SIGNATURE_UNITS = [2, 4, 8, 16];
 
 // Timeline
 

@@ -9,6 +9,7 @@ import { getWaveformScale } from "@/lib/daw/waveform";
 import { cn } from "@/lib/utils";
 import {
     RefObject,
+    useCallback,
     useEffect,
     useLayoutEffect,
     useMemo,
@@ -41,6 +42,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         tracks,
         timelineSeconds,
         bpm,
+        signature,
         loop,
         selectedTrackIds,
         addMidiRegion,
@@ -68,10 +70,48 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
     const zoomRef = useRef(DEFAULT_PIXELS_PER_SECOND);
     const timelineSecondsRef = useRef(timelineSeconds);
 
-    // Before paint, as fitting a new song reads it just below.
+    // The timeline never ends short of the view: it zooms in just far enough
+    // to fill it again whenever it would.
+    const fillView = useCallback(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const fitsView = clampPixelsPerSecond(
+            (scroller.clientWidth - SIDEBAR_WIDTH) / timelineSecondsRef.current
+        );
+
+        if (zoomRef.current < fitsView) {
+            zoomRef.current = fitsView;
+            setPixelsPerSecond(fitsView);
+        }
+    }, [scrollRef]);
+
+    // Before paint, as fitting a new song reads it just below. A timeline
+    // that got shorter, as when bars shrink with a faster tempo or a smaller
+    // signature, or the last region goes, may no longer reach the view's end.
     useLayoutEffect(() => {
         timelineSecondsRef.current = timelineSeconds;
-    }, [timelineSeconds]);
+        fillView();
+    }, [timelineSeconds, fillView]);
+
+    // Nor may it when the view gets wider, as when the library closes or the
+    // window grows.
+    useEffect(() => {
+        const scroller = scrollRef.current;
+
+        if (!scroller) {
+            return;
+        }
+
+        const observer = new ResizeObserver(fillView);
+
+        observer.observe(scroller);
+
+        return () => observer.disconnect();
+    }, [scrollRef, fillView]);
 
     // A song that just replaced another (opened, or new) is shown whole:
     // zoomed out until its timeline fills the view, as far as zoom goes.
@@ -189,7 +229,13 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
         <ScaleContext.Provider value={pixelsPerSecond}>
             <RegionGestureContext.Provider value={regionGestureValue}>
                 <div
-                    className="flex shrink-0 flex-col"
+                    // Clipped at its end, so nothing drawn past it, such as
+                    // the playhead's cap, adds a strip of empty scrolling.
+                    // Clip rather than hidden, which would stop the ruler
+                    // from sticking to the scroller.
+                    className="flex shrink-0 flex-col overflow-x-clip"
+                    // Select All then takes the regions.
+                    data-focus-area="timeline"
                     style={{ width: timelineSeconds * pixelsPerSecond }}
                 >
                     <LoopBar />
@@ -199,7 +245,7 @@ export const TracksPanel = ({ scrollRef }: TracksPanelProps) => {
                         // Region edges stretch instead of trimming with Option.
                         data-stretch={isOptionDown || undefined}
                         className="group/lanes relative flex-1 touch-none bg-background select-none"
-                        style={getGridStyle(bpm, pixelsPerSecond)}
+                        style={getGridStyle(bpm, signature, pixelsPerSecond)}
                         {...marqueeHandlers}
                         // As in Logic, double-clicking an empty part of an
                         // instrument lane adds a MIDI region. The selection

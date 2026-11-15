@@ -5,10 +5,12 @@ import {
     MASTER_TRACK_ID,
     MAX_BPM,
     MAX_PAN,
+    MAX_SIGNATURE_BEATS,
     MAX_STRETCH,
     MIN_BPM,
     MIN_PAN,
     MIN_STRETCH,
+    SIGNATURE_UNITS,
     TRACK_COLORS,
 } from "../constants";
 import { EFFECTS, restoreEffectInstance } from "./effects/registry";
@@ -18,7 +20,7 @@ import {
     restoreInstrumentInstance,
 } from "./instruments/registry";
 import { createNote, HIGHEST_PITCH, LOWEST_PITCH } from "./midi";
-import type { Loop } from "./timeline";
+import { DEFAULT_SIGNATURE, type Loop, type TimeSignature } from "./timeline";
 import {
     canOutputTo,
     createId,
@@ -42,8 +44,11 @@ import {
  */
 export const MANIFEST_PATH = "project.json";
 const FORMAT_NAME = "daw-project";
-/** 2 added instrument tracks, 3 MIDI regions, 4 bus tracks and outputs. */
-const FORMAT_VERSION = 4;
+/**
+ * 2 added instrument tracks, 3 MIDI regions, 4 bus tracks and outputs, 5 the
+ * time signature.
+ */
+const FORMAT_VERSION = 5;
 const ARCHIVE_AUDIO_FOLDER = "audio";
 
 /**
@@ -66,6 +71,7 @@ export interface Song {
     tracks: Track[];
     loop: Loop | null;
     bpm: number;
+    signature: TimeSignature;
 }
 
 export interface OpenedProject extends Song {
@@ -118,13 +124,14 @@ export const getUniqueFileName = (fileName: string, taken: Set<string>) => {
 
 /** The song as `project.json`, with each audio ID's file from `getPath`. */
 export const createManifest = (
-    { tracks, loop, bpm }: Song,
+    { tracks, loop, bpm, signature }: Song,
     getPath: (audioId: string) => string
 ) => {
     const manifest = {
         format: FORMAT_NAME,
         version: FORMAT_VERSION,
         bpm,
+        signature: { beats: signature.beats, unit: signature.unit },
         loop,
         tracks: tracks.map((track) => ({
             name: track.name,
@@ -337,6 +344,24 @@ const readBpm = (value: unknown) => {
     const bpm = asNumber(value);
 
     return bpm >= MIN_BPM && bpm <= MAX_BPM ? bpm : failInvalid();
+};
+
+/** Projects saved before the signature could change are in 4/4. */
+const readSignature = (value: unknown): TimeSignature => {
+    if (value === undefined) {
+        return DEFAULT_SIGNATURE;
+    }
+
+    const raw = asRecord(value);
+    const beats = asNumber(raw.beats);
+    const unit = asNumber(raw.unit);
+
+    return Number.isInteger(beats) &&
+        beats >= 1 &&
+        beats <= MAX_SIGNATURE_BEATS &&
+        SIGNATURE_UNITS.includes(unit)
+        ? { beats, unit }
+        : failInvalid();
 };
 
 /** Parses `project.json`, refusing anything that isn't a project. */
@@ -575,6 +600,7 @@ export const readProjectManifest = (text: string): OpenedProject => {
         tracks: [...tracks.filter(({ isMaster }) => !isMaster), masters[0]],
         loop: readLoop(manifest.loop),
         bpm: readBpm(manifest.bpm),
+        signature: readSignature(manifest.signature),
         audioPaths,
         skippedEffects: [...skippedEffects],
         skippedInstruments: [...skippedInstruments],

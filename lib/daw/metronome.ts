@@ -1,6 +1,11 @@
 import * as Tone from "tone";
-import { BEATS_PER_BAR, DEFAULT_BPM, QUEUE_AHEAD_SECONDS } from "../constants";
-import { getSecondsPerBeat, type Loop } from "./timeline";
+import { DEFAULT_BPM, QUEUE_AHEAD_SECONDS } from "../constants";
+import {
+    DEFAULT_SIGNATURE,
+    getSecondsPerBarBeat,
+    type Loop,
+    type TimeSignature,
+} from "./timeline";
 
 const CLICK_SECONDS = 0.04;
 const CLICK_DECAY_SECONDS = 0.008;
@@ -50,6 +55,7 @@ const createClickBuffer = (frequency: number) => {
 export class Metronome {
     private isEnabled = false;
     private bpm = DEFAULT_BPM;
+    private signature = DEFAULT_SIGNATURE;
     private sounds: ClickSounds | null = null;
     private queued: QueuedClick[] = [];
     /** Counting resumes from this point on the timeline, at this audio time. */
@@ -68,6 +74,11 @@ export class Metronome {
         this.bpm = bpm;
     }
 
+    /** Which beats click, and which of them start a bar. */
+    setSignature(signature: TimeSignature) {
+        this.signature = signature;
+    }
+
     /** Lines up the beats so that `position` is heard at audio time `time`. */
     arm(position: number, time: number) {
         this.cancelUpcoming();
@@ -77,7 +88,7 @@ export class Metronome {
 
     /** Queues the clicks due soon. `loop` is the loop being followed, if any. */
     queue(loop: Loop | null) {
-        const secondsPerBeat = getSecondsPerBeat(this.bpm);
+        const secondsPerBeat = getSecondsPerBarBeat(this.bpm, this.signature);
         const now = Tone.now();
         const horizon = now + QUEUE_AHEAD_SECONDS;
 
@@ -105,7 +116,7 @@ export class Metronome {
             }
 
             if (this.isEnabled) {
-                this.playClick(beat % BEATS_PER_BAR === 0, when);
+                this.playClick(beat % this.signature.beats === 0, when);
             }
 
             this.nextPosition = beatPosition + secondsPerBeat;

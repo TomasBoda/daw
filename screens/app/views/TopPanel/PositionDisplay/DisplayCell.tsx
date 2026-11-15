@@ -19,7 +19,9 @@ export const DisplayCell = ({
             className
         )}
     >
-        <div className="font-mono text-[17px] leading-none font-medium tracking-tight text-foreground">
+        {/* As tall as its text, whatever it holds: a field is taller than a
+            number, which would push its label lower than the others. */}
+        <div className="flex h-4.25 items-center font-mono text-[17px] leading-none font-medium tracking-tight text-foreground">
             {children}
         </div>
         <span className="label-caps text-[8.5px] text-faint-foreground">

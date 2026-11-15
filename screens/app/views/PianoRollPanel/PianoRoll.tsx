@@ -306,10 +306,9 @@ export const PianoRoll = ({ track }: PianoRollProps) => {
             const isCommand = event.metaKey || event.ctrlKey;
             const steps = event.shiftKey ? 12 : 1;
 
-            if (isCommand && event.key.toLowerCase() === "a") {
-                event.preventDefault();
-                selectNotes(notes.map(({ key }) => key));
-            } else if (isCommand || event.altKey) {
+            // Cmd+A is the app's, which selects the notes when this panel
+            // was the last one clicked.
+            if (isCommand || event.altKey) {
                 return;
             } else if (event.key === "Escape") {
                 selectNotes([]);
