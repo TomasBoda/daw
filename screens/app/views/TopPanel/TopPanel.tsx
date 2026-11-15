@@ -1,3 +1,4 @@
+import { Merge } from "lucide-react";
 import { BounceDialog } from "../BounceDialog/BounceDialog";
 import { ControlMenu } from "./ControlMenu";
 import { GeneralMenu } from "./GeneralMenu/GeneralMenu";
@@ -6,6 +7,8 @@ import { PanelMenu } from "./PanelMenu";
 import { PositionDisplay } from "./PositionDisplay/PositionDisplay";
 import { ProjectTitle } from "./ProjectTitle";
 import { StatusArea } from "./StatusArea";
+import { cn } from "cn";
+import { TRACK_COLORS } from "@/lib/constants";
 
 /**
  * The control bar. The display sits in the exact centre, in a column of its
@@ -18,6 +21,10 @@ export const TopPanel = () => {
     return (
         <header className="grid h-14 w-full shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b bg-surface px-3">
             <div className="flex min-w-0 items-center gap-2">
+                <div className="flex size-8 flex-col items-center justify-center gap-2 rounded-lg bg-black">
+                    <Merge className="size-3 text-white" />
+                </div>
+
                 <GeneralMenu />
                 <ProjectTitle />
 
