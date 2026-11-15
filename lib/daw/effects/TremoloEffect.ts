@@ -10,6 +10,7 @@ import {
 export const TremoloEffect = defineEffect({
     type: "tremolo",
     name: "Tremolo",
+    category: "modulation",
     params: {
         rate: {
             label: "Rate",

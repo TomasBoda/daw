@@ -139,6 +139,7 @@ const EqualizerEditor = ({
 export const EqualizerEffect = defineEffect({
     type: "equalizer",
     name: "Equalizer",
+    category: "eq",
     params,
     createProcessor: (values): EqualizerProcessor => {
         // Not Tone.Filter, which drives each filter's settings from a signal,

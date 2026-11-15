@@ -10,6 +10,7 @@ import {
 export const DistortionEffect = defineEffect({
     type: "distortion",
     name: "Distortion",
+    category: "distortion",
     params: {
         drive: {
             label: "Drive",

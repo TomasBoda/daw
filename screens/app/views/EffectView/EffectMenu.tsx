@@ -3,9 +3,15 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { EFFECTS } from "@/lib/daw/effects/registry";
+import {
+    EFFECT_CATEGORIES,
+    getCategoryEffects,
+} from "@/lib/daw/effects/registry";
 import { ReactNode } from "react";
 
 interface EffectMenuProps {
@@ -17,7 +23,10 @@ interface EffectMenuProps {
     children: ReactNode;
 }
 
-/** Lists every effect, to add one or swap one for another. */
+/**
+ * Lists every effect, to add one or swap one for another, grouped by category
+ * as Logic's plug-in menu is: each category opens its effects on hover.
+ */
 export const EffectMenu = ({
     label,
     className,
@@ -42,10 +51,24 @@ export const EffectMenu = ({
                     <DropdownMenuSeparator />
                 </>
             )}
-            {EFFECTS.map(({ type, name }) => (
-                <DropdownMenuItem key={type} onClick={() => onSelect(type)}>
-                    {name}
-                </DropdownMenuItem>
+            {EFFECT_CATEGORIES.map((category) => (
+                <DropdownMenuSub key={category.id}>
+                    <DropdownMenuSubTrigger>
+                        {category.name}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="min-w-32">
+                        {getCategoryEffects(category.id).map(
+                            ({ type, name }) => (
+                                <DropdownMenuItem
+                                    key={type}
+                                    onClick={() => onSelect(type)}
+                                >
+                                    {name}
+                                </DropdownMenuItem>
+                            )
+                        )}
+                    </DropdownMenuSubContent>
+                </DropdownMenuSub>
             ))}
         </DropdownMenuContent>
     </DropdownMenu>

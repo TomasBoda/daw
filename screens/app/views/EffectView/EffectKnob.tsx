@@ -74,11 +74,18 @@ export const EffectKnob = ({ spec, value, onChange }: EffectKnobProps) => {
 
         if (direction) {
             event.preventDefault();
+            // A knob that snaps moves by a whole step: a small turn would
+            // snap straight back to where it was.
             onChange(
-                fromPosition(
-                    spec,
-                    clampPosition(position + direction * KEYBOARD_STEP)
-                )
+                spec.step
+                    ? Math.min(
+                          Math.max(value + direction * spec.step, spec.min),
+                          spec.max
+                      )
+                    : fromPosition(
+                          spec,
+                          clampPosition(position + direction * KEYBOARD_STEP)
+                      )
             );
         }
     };

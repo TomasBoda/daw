@@ -9,6 +9,7 @@ import {
 export const StereoWidenerEffect = defineEffect({
     type: "stereo-widener",
     name: "Stereo Widener",
+    category: "imaging",
     params: {
         width: {
             label: "Width",

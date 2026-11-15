@@ -10,6 +10,7 @@ import {
 export const ChorusEffect = defineEffect({
     type: "chorus",
     name: "Chorus",
+    category: "modulation",
     params: {
         rate: {
             label: "Rate",

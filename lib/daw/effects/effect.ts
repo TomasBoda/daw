@@ -58,6 +58,8 @@ export interface EffectDefinition<
     /** A unique, stable identifier. */
     type: string;
     name: string;
+    /** One of `EFFECT_CATEGORIES`, which groups it in the effect menu. */
+    category: string;
     params: Record<K, EffectParamSpec>;
     createProcessor: (values: EffectValues<K>) => P;
     /**
@@ -117,6 +119,25 @@ export const smoothTo = <T>(param: SmoothableParam<T>, value: number) => {
     param.cancelAndHoldAtTime(now);
     param.setValueAtTime(current, now);
     param.linearRampToValueAtTime(value, now + SMOOTHING_SECONDS);
+};
+
+/**
+ * For an effect built on Tone's AudioWorklet nodes, such as the comb filters of
+ * its algorithmic reverbs, resolves once those nodes exist. Tone loads the
+ * worklet module in the background and only then creates them, so until this
+ * resolves nothing passes through them, and a bounce would start dry.
+ */
+export const whenWorkletsReady = (node: Tone.ToneAudioNode) => {
+    // Tone keeps this protected, but nothing public says when it's done.
+    const context = node.context as unknown as {
+        workletsAreReady: () => Promise<void>;
+    };
+
+    // Tone creates the nodes in its own callbacks on the same promise, so wait
+    // for a task after it settles, by when every one of those has run.
+    return context
+        .workletsAreReady()
+        .then(() => new Promise<void>((resolve) => setTimeout(resolve)));
 };
 
 /** The dry/wet balance knob, which most effects share. */

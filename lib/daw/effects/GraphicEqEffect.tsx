@@ -308,6 +308,7 @@ const getBandValues = (values: EffectValues, band: number) => ({
 export const GraphicEqEffect = defineEffect({
     type: "graphic-eq",
     name: "Graphic EQ",
+    category: "eq",
     params,
     createProcessor: (values): GraphicEqProcessor => {
         const filters = BAND_NUMBERS.map(

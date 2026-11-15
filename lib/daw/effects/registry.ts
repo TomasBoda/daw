@@ -5,15 +5,39 @@ import { DistortionEffect } from "./DistortionEffect";
 import type { EffectDefinition } from "./effect";
 import { EqualizerEffect } from "./EqualizerEffect";
 import { FeedbackDelayEffect } from "./FeedbackDelayEffect";
+import { FreeverbEffect } from "./FreeverbEffect";
 import { GraphicEqEffect } from "./GraphicEqEffect";
+import { JCReverbEffect } from "./JCReverbEffect";
 import { LimiterEffect } from "./LimiterEffect";
 import { OverdriveEffect } from "./OverdriveEffect";
+import { PhaserEffect } from "./PhaserEffect";
 import { PitchShiftEffect } from "./PitchShiftEffect";
 import { ReverbEffect } from "./ReverbEffect";
 import { StereoWidenerEffect } from "./StereoWidenerEffect";
 import { TremoloEffect } from "./TremoloEffect";
 
-/** Every effect the user can add. A new effect only needs adding here. */
+export interface EffectCategory {
+    id: string;
+    name: string;
+}
+
+/** How the effect menu groups effects, in Logic's order: alphabetical. */
+export const EFFECT_CATEGORIES: EffectCategory[] = [
+    { id: "delay", name: "Delay" },
+    { id: "distortion", name: "Distortion" },
+    { id: "dynamics", name: "Dynamics" },
+    { id: "eq", name: "EQ" },
+    { id: "imaging", name: "Imaging" },
+    { id: "modulation", name: "Modulation" },
+    { id: "pitch", name: "Pitch" },
+    { id: "reverb", name: "Reverb" },
+];
+
+/**
+ * Every effect the user can add. A new effect only needs adding here, with a
+ * category from `EFFECT_CATEGORIES`. The menu lists each category's effects in
+ * this order.
+ */
 export const EFFECTS: EffectDefinition[] = [
     EqualizerEffect,
     GraphicEqEffect,
@@ -22,12 +46,18 @@ export const EFFECTS: EffectDefinition[] = [
     OverdriveEffect,
     DistortionEffect,
     ReverbEffect,
+    FreeverbEffect,
+    JCReverbEffect,
     FeedbackDelayEffect,
     ChorusEffect,
+    PhaserEffect,
     TremoloEffect,
     PitchShiftEffect,
     StereoWidenerEffect,
 ];
+
+export const getCategoryEffects = (categoryId: string) =>
+    EFFECTS.filter(({ category }) => category === categoryId);
 
 export const getEffectDefinition = (type: string) => {
     const definition = EFFECTS.find((effect) => effect.type === type);

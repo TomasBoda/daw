@@ -33,6 +33,7 @@ const params = {
 export const ReverbEffect = defineEffect({
     type: "reverb",
     name: "Reverb",
+    category: "reverb",
     params,
     createProcessor: (values) => {
         const reverb = new Tone.Reverb({

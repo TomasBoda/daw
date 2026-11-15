@@ -18,6 +18,7 @@ const getLevelCompensation = (driveDb: number) =>
 export const OverdriveEffect = defineEffect({
     type: "overdrive",
     name: "Overdrive",
+    category: "distortion",
     params: {
         drive: {
             label: "Drive",

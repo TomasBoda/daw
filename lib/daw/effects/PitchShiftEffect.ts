@@ -17,6 +17,7 @@ const toTonePitch = (pitch: number) =>
 export const PitchShiftEffect = defineEffect({
     type: "pitch-shift",
     name: "Pitch Shift",
+    category: "pitch",
     params: {
         pitch: {
             label: "Pitch",

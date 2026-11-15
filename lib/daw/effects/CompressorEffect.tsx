@@ -245,6 +245,7 @@ const CompressorEditor = ({
 export const CompressorEffect = defineEffect({
     type: "compressor",
     name: "Compressor",
+    category: "dynamics",
     params,
     createProcessor: (values): CompressorProcessor => {
         const compressor = new Tone.Compressor({

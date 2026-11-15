@@ -12,6 +12,7 @@ const MAX_DELAY_SECONDS = 2;
 export const FeedbackDelayEffect = defineEffect({
     type: "feedback-delay",
     name: "Feedback Delay",
+    category: "delay",
     params: {
         time: {
             label: "Time",

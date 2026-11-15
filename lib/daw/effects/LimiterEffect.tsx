@@ -254,6 +254,7 @@ const LimiterEditor = ({
 export const LimiterEffect = defineEffect({
     type: "limiter",
     name: "Limiter",
+    category: "dynamics",
     params,
     upgradeValues,
     createProcessor: (values): LimiterProcessor => {
